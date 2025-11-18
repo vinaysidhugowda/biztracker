@@ -1,0 +1,251 @@
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { body, validationResult } = require('express-validator');
+const { pool } = require('../database/connection');
+const { authenticate, requireAdmin, requirePermission, logActivity, isAdmin } = require('../middleware/auth');
+
+const router = express.Router();
+
+// Get all users (admin only)
+router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, name, phone, shop_name, roles, is_active, created_at 
+       FROM users 
+       ORDER BY created_at DESC`
+    );
+    res.json({ users: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Get user by ID (admin only)
+router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, name, phone, shop_name, roles, is_active, created_at FROM users WHERE id = $1',
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ user: result.rows[0] });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Create user (admin only)
+router.post('/',
+  authenticate,
+  requireAdmin(),
+  logActivity,
+  [
+    body('name').trim().isLength({ min: 1 }).withMessage('Name is required'),
+    body('phone').trim().isLength({ min: 10, max: 20 }).withMessage('Invalid phone number'),
+    body('shop_name').optional().trim(),
+    body('roles').isArray().withMessage('Roles must be an array'),
+    body('managerPassword').optional().trim(),
+    body('staffPassword').optional().trim()
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { name, phone, shop_name, roles, adminPassword, managerPassword, staffPassword } = req.body;
+
+      // Validate at least one role
+      if (!roles || roles.length === 0) {
+        return res.status(400).json({ error: 'At least one role is required' });
+      }
+
+      // Validate that only manager or staff roles can be assigned (admin cannot create other admins via API)
+      const normalizedRoles = roles.map(r => r.toLowerCase());
+      if (normalizedRoles.includes('admin')) {
+        return res.status(400).json({ error: 'Cannot create admin users via API. Admin users must be created directly in the database.' });
+      }
+
+      // Validate passwords based on roles
+      let adminPasswordHash = null;
+      let managerPasswordHash = null;
+      let staffPasswordHash = null;
+
+      if (normalizedRoles.includes('admin')) {
+        if (!adminPassword || adminPassword.length < 6) {
+          return res.status(400).json({ error: 'Admin password is required (min 6 characters)' });
+        }
+        adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+      }
+
+      if (normalizedRoles.includes('manager')) {
+        if (!managerPassword || managerPassword.length < 6) {
+          return res.status(400).json({ error: 'Manager password is required (min 6 characters)' });
+        }
+        managerPasswordHash = await bcrypt.hash(managerPassword, 10);
+      }
+
+      if (normalizedRoles.includes('staff')) {
+        if (!staffPassword || staffPassword.length < 6) {
+          return res.status(400).json({ error: 'Staff password is required (min 6 characters)' });
+        }
+        staffPasswordHash = await bcrypt.hash(staffPassword, 10);
+      }
+
+      // Check if phone already exists
+      const existingUser = await pool.query('SELECT id FROM users WHERE phone = $1', [phone]);
+      if (existingUser.rows.length > 0) {
+        return res.status(400).json({ error: 'Phone number already exists' });
+      }
+
+      // Insert user
+      const result = await pool.query(
+        `INSERT INTO users (name, phone, shop_name, roles, admin_password_hash, manager_password_hash, staff_password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, name, phone, shop_name, roles, is_active, created_at`,
+        [name, phone, shop_name || null, roles, adminPasswordHash, managerPasswordHash, staffPasswordHash]
+      );
+
+      res.status(201).json({ user: result.rows[0], message: 'User created successfully' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Update user (admin only)
+router.put('/:id',
+  authenticate,
+  requireAdmin(),
+  logActivity,
+  [
+    body('name').optional().trim().isLength({ min: 1 }),
+    body('phone').optional().trim().isLength({ min: 10, max: 20 }),
+    body('shop_name').optional().trim(),
+    body('roles').optional().isArray(),
+    body('adminPassword').optional().trim(),
+    body('managerPassword').optional().trim(),
+    body('staffPassword').optional().trim(),
+    body('is_active').optional().isBoolean()
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { id } = req.params;
+      const { name, phone, shop_name, roles, adminPassword, managerPassword, staffPassword, is_active } = req.body;
+
+      // Check if user exists
+      const existingUser = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+      if (existingUser.rows.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+
+      const user = existingUser.rows[0];
+      const updates = [];
+      const values = [];
+      let paramCount = 1;
+
+      if (name !== undefined) {
+        updates.push(`name = $${paramCount++}`);
+        values.push(name);
+      }
+      if (phone !== undefined) {
+        // Check if phone is already taken by another user
+        const phoneCheck = await pool.query('SELECT id FROM users WHERE phone = $1 AND id != $2', [phone, id]);
+        if (phoneCheck.rows.length > 0) {
+          return res.status(400).json({ error: 'Phone number already exists' });
+        }
+        updates.push(`phone = $${paramCount++}`);
+        values.push(phone);
+      }
+      if (shop_name !== undefined) {
+        updates.push(`shop_name = $${paramCount++}`);
+        values.push(shop_name || null);
+      }
+      if (roles !== undefined) {
+        updates.push(`roles = $${paramCount++}`);
+        values.push(roles);
+      }
+      if (is_active !== undefined) {
+        updates.push(`is_active = $${paramCount++}`);
+        values.push(is_active);
+      }
+
+      // Handle password updates
+      if (adminPassword !== undefined) {
+        if (adminPassword && adminPassword.length < 6) {
+          return res.status(400).json({ error: 'Admin password must be at least 6 characters' });
+        }
+        updates.push(`admin_password_hash = $${paramCount++}`);
+        values.push(adminPassword ? await bcrypt.hash(adminPassword, 10) : null);
+      }
+
+      if (managerPassword !== undefined) {
+        if (managerPassword && managerPassword.length < 6) {
+          return res.status(400).json({ error: 'Manager password must be at least 6 characters' });
+        }
+        updates.push(`manager_password_hash = $${paramCount++}`);
+        values.push(managerPassword ? await bcrypt.hash(managerPassword, 10) : null);
+      }
+
+      if (staffPassword !== undefined) {
+        if (staffPassword && staffPassword.length < 6) {
+          return res.status(400).json({ error: 'Staff password must be at least 6 characters' });
+        }
+        updates.push(`staff_password_hash = $${paramCount++}`);
+        values.push(staffPassword ? await bcrypt.hash(staffPassword, 10) : null);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+      }
+
+      updates.push(`updated_at = CURRENT_TIMESTAMP`);
+      values.push(id);
+
+      const result = await pool.query(
+        `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount}
+         RETURNING id, name, phone, shop_name, roles, is_active, created_at, updated_at`,
+        values
+      );
+
+      res.json({ user: result.rows[0], message: 'User updated successfully' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Delete user (admin only)
+router.delete('/:id', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    // Prevent deleting yourself
+    if (parseInt(id) === req.user.id) {
+      return res.status(400).json({ error: 'Cannot delete your own account' });
+    }
+
+    const result = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    res.json({ message: 'User deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;
+

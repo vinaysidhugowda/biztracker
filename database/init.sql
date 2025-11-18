@@ -1,0 +1,244 @@
+-- Create database if not exists
+-- Note: This runs automatically when postgres container starts
+
+-- Users Table
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(20) UNIQUE NOT NULL,
+    shop_name VARCHAR(255),
+    roles TEXT[] DEFAULT '{}',
+    admin_password_hash VARCHAR(255),
+    manager_password_hash VARCHAR(255),
+    staff_password_hash VARCHAR(255),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Roles Table
+CREATE TABLE IF NOT EXISTS roles (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) UNIQUE NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Permissions Table
+CREATE TABLE IF NOT EXISTS permissions (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) UNIQUE NOT NULL,
+    description TEXT,
+    module VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Role Permissions Junction Table
+CREATE TABLE IF NOT EXISTS role_permissions (
+    role_id INTEGER REFERENCES roles(id) ON DELETE CASCADE,
+    permission_id INTEGER REFERENCES permissions(id) ON DELETE CASCADE,
+    PRIMARY KEY (role_id, permission_id)
+);
+
+-- User Roles Junction Table
+CREATE TABLE IF NOT EXISTS user_roles (
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    role_id INTEGER REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, role_id)
+);
+
+-- Daily Business Table
+CREATE TABLE IF NOT EXISTS daily_business (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    business_date DATE NOT NULL,
+    opening_balance DECIMAL(15,2) DEFAULT 0,
+    cash DECIMAL(15,2) DEFAULT 0,
+    gpay DECIMAL(15,2) DEFAULT 0,
+    debit_card DECIMAL(15,2) DEFAULT 0,
+    credit_card DECIMAL(15,2) DEFAULT 0,
+    excise_person DECIMAL(15,2) DEFAULT 0,
+    police_person DECIMAL(15,2) DEFAULT 0,
+    food DECIMAL(15,2) DEFAULT 0,
+    salary_payment DECIMAL(15,2) DEFAULT 0,
+    other_expenses DECIMAL(15,2) DEFAULT 0,
+    total_income DECIMAL(15,2) DEFAULT 0,
+    total_expenses DECIMAL(15,2) DEFAULT 0,
+    net_profit DECIMAL(15,2) DEFAULT 0,
+    closing_balance DECIMAL(15,2) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, business_date)
+);
+
+-- Stock Categories Table
+CREATE TABLE IF NOT EXISTS stock_categories (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) UNIQUE NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Brands Table
+CREATE TABLE IF NOT EXISTS brands (
+    id SERIAL PRIMARY KEY,
+    category_id INTEGER REFERENCES stock_categories(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    current_count INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(category_id, name)
+);
+
+-- Stock Entries Table
+CREATE TABLE IF NOT EXISTS stock_entries (
+    id SERIAL PRIMARY KEY,
+    brand_id INTEGER REFERENCES brands(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    count INTEGER NOT NULL,
+    entry_date DATE NOT NULL,
+    type VARCHAR(20) NOT NULL CHECK (type IN ('in', 'out', 'adjustment')),
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Liter Statements Table
+CREATE TABLE IF NOT EXISTS liter_statements (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    month INTEGER NOT NULL CHECK (month >= 1 AND month <= 12),
+    year INTEGER NOT NULL,
+    range VARCHAR(50),
+    shop_name VARCHAR(255),
+    code VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, month, year)
+);
+
+-- Statement Items Table
+CREATE TABLE IF NOT EXISTS statement_items (
+    id SERIAL PRIMARY KEY,
+    statement_id INTEGER REFERENCES liter_statements(id) ON DELETE CASCADE,
+    category VARCHAR(50) NOT NULL,
+    opening DECIMAL(15,2) DEFAULT 0,
+    purchase DECIMAL(15,2) DEFAULT 0,
+    sales DECIMAL(15,2) DEFAULT 0,
+    closing DECIMAL(15,2) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Activity Logs Table
+CREATE TABLE IF NOT EXISTS activity_logs (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    action VARCHAR(100) NOT NULL,
+    module VARCHAR(100) NOT NULL,
+    details JSONB,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create Indexes
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
+CREATE INDEX IF NOT EXISTS idx_users_active ON users(is_active);
+CREATE INDEX IF NOT EXISTS idx_daily_business_user_date ON daily_business(user_id, business_date);
+CREATE INDEX IF NOT EXISTS idx_stock_entries_user_date ON stock_entries(user_id, entry_date);
+CREATE INDEX IF NOT EXISTS idx_liter_statements_user_month_year ON liter_statements(user_id, month, year);
+CREATE INDEX IF NOT EXISTS idx_activity_logs_user_date ON activity_logs(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_brands_category ON brands(category_id);
+
+-- Insert Default Roles
+INSERT INTO roles (name, description) VALUES
+    ('Admin', 'System administrator with full access including user management'),
+    ('Manager', 'Full system access with all permissions'),
+    ('Staff', 'Limited access for viewing and basic operations')
+ON CONFLICT (name) DO NOTHING;
+
+-- Insert Default Permissions
+INSERT INTO permissions (name, description, module) VALUES
+    ('view', 'View records', 'daily_business'),
+    ('create', 'Create new records', 'daily_business'),
+    ('edit', 'Edit existing records', 'daily_business'),
+    ('delete', 'Delete records', 'daily_business'),
+    ('view', 'View stock', 'stock_check'),
+    ('create', 'Create stock entries', 'stock_check'),
+    ('edit', 'Edit stock entries', 'stock_check'),
+    ('delete', 'Delete stock entries', 'stock_check'),
+    ('view', 'View statements', 'liter_statement'),
+    ('create', 'Create statements', 'liter_statement'),
+    ('edit', 'Edit statements', 'liter_statement'),
+    ('delete', 'Delete statements', 'liter_statement'),
+    ('view', 'View users', 'user_management'),
+    ('create', 'Create users', 'user_management'),
+    ('edit', 'Edit users', 'user_management'),
+    ('delete', 'Delete users', 'user_management'),
+    ('view', 'View reports', 'reports'),
+    ('export', 'Export reports', 'reports')
+ON CONFLICT (name) DO NOTHING;
+
+-- Grant Admin all permissions
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r, permissions p
+WHERE r.name = 'Admin'
+ON CONFLICT DO NOTHING;
+
+-- Grant Manager all permissions
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r, permissions p
+WHERE r.name = 'Manager'
+ON CONFLICT DO NOTHING;
+
+-- Grant Staff view permissions only
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id
+FROM roles r, permissions p
+WHERE r.name = 'Staff' AND p.name = 'view'
+ON CONFLICT DO NOTHING;
+
+-- Insert Default User
+-- Note: Password hash should be created using bcrypt with salt rounds 10
+-- Default password is '123456' for manager role
+-- To create the default user, run the seed script: npm run seed
+-- Or manually insert after hashing password with bcrypt
+-- The seed script will create the default user with proper password hashing
+
+-- Stock Check Records Table
+CREATE TABLE IF NOT EXISTS stock_check_records (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    check_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    stock_data JSONB NOT NULL, -- Stores complete stock data with all categories and brands
+    total_categories INTEGER DEFAULT 0,
+    total_bottles INTEGER DEFAULT 0,
+    status VARCHAR(50) DEFAULT 'Completed',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create index on check_date for faster queries
+CREATE INDEX IF NOT EXISTS idx_stock_check_records_date ON stock_check_records(check_date DESC);
+CREATE INDEX IF NOT EXISTS idx_stock_check_records_user ON stock_check_records(user_id);
+
+-- Extend brands table with additional fields
+ALTER TABLE brands 
+ADD COLUMN IF NOT EXISTS size VARCHAR(50) DEFAULT '750ml',
+ADD COLUMN IF NOT EXISTS ob INTEGER DEFAULT 0,
+ADD COLUMN IF NOT EXISTS invoice_price DECIMAL(15,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS mrp_price DECIMAL(15,2) DEFAULT 0,
+ADD COLUMN IF NOT EXISTS selling_price DECIMAL(15,2) DEFAULT 0;
+
+-- Insert Default Stock Categories (Only 10 categories)
+INSERT INTO stock_categories (name, description) VALUES
+    ('BRANDY', 'Brandy brands'),
+    ('WHISKY', 'Whisky brands'),
+    ('RUM', 'Rum brands'),
+    ('GIN', 'Gin brands'),
+    ('VODKA', 'Vodka brands'),
+    ('LIQUEUR', 'Liqueur brands'),
+    ('RTD', 'Ready to drink beverages'),
+    ('TEQUILA', 'Tequila brands'),
+    ('WINE', 'Wine brands'),
+    ('BEER', 'Beer brands')
+ON CONFLICT (name) DO NOTHING;
+

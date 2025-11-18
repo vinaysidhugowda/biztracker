@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #f1f5f9, #e2e8f0);
+  color: #1e293b;
+  overflow-x: hidden;
+  position: relative;
+  font-family: 'Poppins', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* Floating Animation */
+@keyframes float {
+  0%, 100% { transform: translateY(0) translateZ(0); }
+  50% { transform: translateY(-15px) translateZ(15px); }
+}
+
+.float-animation {
+  animation: float 8s ease-in-out infinite;
+}
+
+/* Shake animation */
+@keyframes shake {
+  0%, 100% { transform: translateX(0) translateZ(0); }
+  10%, 30%, 50%, 70%, 90% { transform: translateX(-10px) translateZ(-10px); }
+  20%, 40%, 60%, 80% { transform: translateX(10px) translateZ(-10px); }
+}
+
+.shake {
+  animation: shake 0.6s ease-in-out;
+}
+
+/* Scrollbar styles */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
+/* Liter Statement Styles */
+.header-input {
+  width: auto;
+  min-width: 80px;
+  border: none;
+  background: none;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-bottom: 2px dashed #9ca3af;
+  color: #1f2937;
+  text-align: inherit;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.header-input:focus {
+  outline: none;
+  background-color: #f3f4f6;
+  border-bottom-style: solid;
+  border-color: #4f46e5;
+}
+
+.data-input {
+  width: 100%;
+  height: 100%;
+  padding: 10px 8px;
+  text-align: center;
+  border: 2px solid #e5e7eb;
+  background-color: white;
+  font-weight: 600;
+  color: #111827;
+  transition: all 0.2s;
+  border-radius: 6px;
+}
+
+.data-input:focus {
+  outline: none;
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.calc-btn, .direct-btn {
+  padding: 4px 8px;
+  font-size: 10px;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-weight: 500;
+  color: white;
+}
+
+.calc-btn {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+}
+
+.calc-btn:hover {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+}
+
+.direct-btn {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+.direct-btn:hover {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+}
+
+.row-label {
+  background-color: #f9fafb;
+  font-weight: 700;
+  text-align: left;
+  padding-left: 1rem !important;
+  width: 200px;
+}
+
+@media print {
+  body { background: white; }
+  .no-print { display: none !important; }
+  @page { size: A4 landscape; margin: 8mm; }
+}
+
