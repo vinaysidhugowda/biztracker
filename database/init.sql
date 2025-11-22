@@ -27,10 +27,11 @@ CREATE TABLE IF NOT EXISTS roles (
 -- Permissions Table
 CREATE TABLE IF NOT EXISTS permissions (
     id SERIAL PRIMARY KEY,
-    name VARCHAR(100) UNIQUE NOT NULL,
+    name VARCHAR(100) NOT NULL,
     description TEXT,
     module VARCHAR(100) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT permissions_module_name_key UNIQUE (module, name)
 );
 
 -- Role Permissions Junction Table
@@ -40,12 +41,13 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     PRIMARY KEY (role_id, permission_id)
 );
 
--- User Roles Junction Table
-CREATE TABLE IF NOT EXISTS user_roles (
-    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-    role_id INTEGER REFERENCES roles(id) ON DELETE CASCADE,
-    PRIMARY KEY (user_id, role_id)
-);
+-- User Roles Junction Table (deprecated - roles are now stored in users.roles TEXT[])
+-- This table is kept for backward compatibility but is not actively used
+-- CREATE TABLE IF NOT EXISTS user_roles (
+--     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+--     role_id INTEGER REFERENCES roles(id) ON DELETE CASCADE,
+--     PRIMARY KEY (user_id, role_id)
+-- );
 
 -- Daily Business Table
 CREATE TABLE IF NOT EXISTS daily_business (
@@ -173,7 +175,7 @@ INSERT INTO permissions (name, description, module) VALUES
     ('delete', 'Delete users', 'user_management'),
     ('view', 'View reports', 'reports'),
     ('export', 'Export reports', 'reports')
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT (module, name) DO NOTHING;
 
 -- Grant Admin all permissions
 INSERT INTO role_permissions (role_id, permission_id)
@@ -219,6 +221,31 @@ CREATE TABLE IF NOT EXISTS stock_check_records (
 -- Create index on check_date for faster queries
 CREATE INDEX IF NOT EXISTS idx_stock_check_records_date ON stock_check_records(check_date DESC);
 CREATE INDEX IF NOT EXISTS idx_stock_check_records_user ON stock_check_records(user_id);
+
+DO $$
+BEGIN
+    ALTER TABLE stock_check_records
+        ADD CONSTRAINT stock_check_records_user_date_key UNIQUE (user_id, check_date);
+EXCEPTION
+    WHEN duplicate_table THEN NULL;
+    WHEN duplicate_object THEN NULL;
+END$$;
+
+-- Persist user-level stock brand selections
+CREATE TABLE IF NOT EXISTS user_stock_brand_preferences (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    category_id INTEGER REFERENCES stock_categories(id) ON DELETE CASCADE,
+    brand_id INTEGER REFERENCES brands(id) ON DELETE CASCADE,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, brand_id),
+    UNIQUE(user_id, category_id, brand_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_user ON user_stock_brand_preferences(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_cat ON user_stock_brand_preferences(user_id, category_id);
 
 -- Extend brands table with additional fields
 ALTER TABLE brands 

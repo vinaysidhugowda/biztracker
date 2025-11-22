@@ -1,7 +1,7 @@
 const express = require('express');
 const { body, validationResult, query } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission, logActivity, isAdmin } = require('../middleware/auth');
+const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestrictions, enforceDataIsolation } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -32,6 +32,7 @@ function calculateStatementTotals(items) {
 // Get liter statements
 router.get('/',
   authenticate,
+  enforceDataIsolation,
   requirePermission('liter_statement', 'view'),
   logActivity,
   [
@@ -47,10 +48,13 @@ router.get('/',
       let paramCount = 1;
 
       // Filter by user if not admin or specific userId requested
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
-      if (!userIsAdmin && !userId) {
+      // Apply data isolation for Manager and Staff (from middleware)
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ` AND user_id = $${paramCount++}`;
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin && !userId) {
         // Non-admin users can only see their own data
         query += ` AND user_id = $${paramCount++}`;
         params.push(req.user.id);
@@ -113,6 +117,75 @@ router.get('/',
   }
 );
 
+// Get previous month's closing balance
+router.get('/previous-closing/:month/:year',
+  authenticate,
+  requirePermission('liter_statement', 'view'),
+  logActivity,
+  async (req, res, next) => {
+    try {
+      const { month, year } = req.params;
+      const monthNum = parseInt(month);
+      const yearNum = parseInt(year);
+
+      // Calculate previous month
+      let prevMonth = monthNum - 1;
+      let prevYear = yearNum;
+      
+      if (prevMonth < 1) {
+        prevMonth = 12;
+        prevYear = yearNum - 1;
+      }
+
+      // Get previous month's statement
+      let query = 'SELECT * FROM liter_statements WHERE month = $1 AND year = $2';
+      const params = [prevMonth, prevYear];
+      
+      // Apply data isolation
+      const userIsAdmin = isAdmin(req.user);
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ' AND user_id = $3';
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin) {
+        query += ' AND user_id = $3';
+        params.push(req.user.id);
+      }
+
+      query += ' ORDER BY created_at DESC LIMIT 1';
+
+      const statementResult = await pool.query(query, params);
+
+      if (statementResult.rows.length === 0) {
+        return res.json({ 
+          closingBalances: null,
+          message: 'No previous month statement found'
+        });
+      }
+
+      const prevStatement = statementResult.rows[0];
+
+      // Get closing balances for each category
+      const itemsResult = await pool.query(
+        'SELECT category, closing FROM statement_items WHERE statement_id = $1',
+        [prevStatement.id]
+      );
+
+      const closingBalances = {};
+      itemsResult.rows.forEach(item => {
+        closingBalances[item.category] = parseFloat(item.closing) || 0;
+      });
+
+      res.json({
+        closingBalances,
+        previousMonth: prevMonth,
+        previousYear: prevYear
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Get liter statement by ID with items
 router.get('/:id', authenticate, requirePermission('liter_statement', 'view'), logActivity, async (req, res, next) => {
   try {
@@ -128,8 +201,7 @@ router.get('/:id', authenticate, requirePermission('liter_statement', 'view'), l
     const statement = statementResult.rows[0];
 
     // Check permission
-    const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+    const userIsAdmin = isAdmin(req.user);
     
     if (!userIsAdmin && statement.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Access denied' });
@@ -254,6 +326,7 @@ router.post('/',
 // Update liter statement
 router.put('/:id',
   authenticate,
+  enforceStaffRestrictions,
   requirePermission('liter_statement', 'edit'),
   logActivity,
   [
@@ -281,8 +354,7 @@ router.put('/:id',
       const statement = existing.rows[0];
 
       // Check permission
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
       if (!userIsAdmin && statement.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
@@ -362,7 +434,7 @@ router.put('/:id',
 );
 
 // Delete liter statement
-router.delete('/:id', authenticate, requirePermission('liter_statement', 'delete'), logActivity, async (req, res, next) => {
+router.delete('/:id', authenticate, enforceStaffRestrictions, requirePermission('liter_statement', 'delete'), logActivity, async (req, res, next) => {
   try {
     const { id } = req.params;
 
@@ -373,8 +445,7 @@ router.delete('/:id', authenticate, requirePermission('liter_statement', 'delete
     }
 
     // Check permission
-    const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+    const userIsAdmin = isAdmin(req.user);
     
     if (!userIsAdmin && existing.rows[0].user_id !== req.user.id) {
       return res.status(403).json({ error: 'Access denied' });

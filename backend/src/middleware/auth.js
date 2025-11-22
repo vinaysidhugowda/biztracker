@@ -32,7 +32,16 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found or inactive' });
     }
 
-    req.user = userResult.rows[0];
+    // Attach user info from database along with role info from token
+    req.user = {
+      ...userResult.rows[0],
+      currentRole: decoded.currentRole || null,
+      permissions: decoded.permissions || [],
+      permissionsByModule: decoded.permissionsByModule || {},
+      isAdmin: decoded.isAdmin || false,
+      isManager: decoded.isManager || false,
+      isStaff: decoded.isStaff || false
+    };
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
@@ -83,9 +92,67 @@ const requireAdmin = () => {
 
 // Helper function to check if user is admin
 const isAdmin = (user) => {
-  if (!user || !user.roles) return false;
+  if (!user) return false;
+  // Check from currentRole first (from token), then fallback to roles array
+  if (user.currentRole === 'Admin' || user.isAdmin) return true;
   const userRoles = Array.isArray(user.roles) ? user.roles : [];
   return userRoles.some(role => role.toLowerCase() === 'admin');
+};
+
+// Middleware to enforce Staff restrictions (block PUT/DELETE methods)
+const enforceStaffRestrictions = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  // Check if user is Staff
+  const isStaff = req.user.currentRole === 'Staff' || req.user.isStaff || 
+                  (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'staff'));
+
+  if (isStaff) {
+    // Block PUT and DELETE methods for Staff
+    if (req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      return res.status(403).json({ 
+        error: 'Access denied: Staff role can only create and view records. Edit and delete operations are not permitted.' 
+      });
+    }
+  }
+
+  next();
+};
+
+// Middleware to enforce data isolation for Manager and Staff
+// This ensures they only see their own data in GET requests
+const enforceDataIsolation = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  // Admin bypasses data isolation
+  const userIsAdmin = isAdmin(req.user);
+  if (userIsAdmin) {
+    return next();
+  }
+
+  // For Manager and Staff, add user_id filter for GET requests
+  if (req.method === 'GET') {
+    const currentRole = req.user.currentRole;
+    const isManager = currentRole === 'Manager' || req.user.isManager ||
+                      (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'manager'));
+    const userIsStaff = currentRole === 'Staff' || req.user.isStaff ||
+                        (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'staff'));
+
+    // Apply data isolation for Manager and Staff
+    if (isManager || userIsStaff) {
+      // Store user_id for use in route handlers
+      req.dataIsolation = {
+        userId: req.user.id,
+        enforced: true
+      };
+    }
+  }
+
+  next();
 };
 
 // Check permission for specific module
@@ -96,47 +163,55 @@ const requirePermission = (module, permission) => {
         return res.status(401).json({ error: 'Authentication required' });
       }
 
-      // Get user roles
-      const userRolesResult = await pool.query(
-        `SELECT r.id, r.name FROM roles r
-         INNER JOIN user_roles ur ON r.id = ur.role_id
-         WHERE ur.user_id = $1`,
-        [req.user.id]
-      );
-
-      const roleIds = userRolesResult.rows.map(r => r.id);
-
-      if (roleIds.length === 0) {
-        // Check direct roles array (backward compatibility)
-        const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-        const hasAdminRole = userRoles.some(r => r.toLowerCase() === 'admin');
-        const hasManagerRole = userRoles.some(r => r.toLowerCase() === 'manager');
-        if (hasAdminRole || hasManagerRole) {
-          return next(); // Admins and Managers have all permissions
-        }
-        return res.status(403).json({ error: 'No permissions found' });
-      }
-
-      // Check if any role has the required permission
-      const permissionResult = await pool.query(
-        `SELECT COUNT(*) FROM role_permissions rp
-         INNER JOIN permissions p ON rp.permission_id = p.id
-         WHERE rp.role_id = ANY($1::int[]) AND p.module = $2 AND p.name = $3`,
-        [roleIds, module, permission]
-      );
-
-      if (parseInt(permissionResult.rows[0].count) > 0) {
+      // Admin always has all permissions
+      if (req.user.isAdmin || req.user.currentRole === 'Admin') {
         return next();
       }
 
-      // Admins and Managers have all permissions
-      const isAdmin = roleIds.some(rid => 
-        userRolesResult.rows.find(r => r.id === rid)?.name === 'Admin'
+      // Check permissions from token first (faster)
+      if (req.user.permissionsByModule && req.user.permissionsByModule[module]) {
+        if (req.user.permissionsByModule[module].includes(permission)) {
+          return next();
+        }
+      }
+
+      // Fallback: Check permissions from database based on currentRole from token
+      const currentRole = req.user.currentRole;
+      if (!currentRole) {
+        return res.status(403).json({ error: 'No role assigned' });
+      }
+
+      // Get role ID
+      const roleResult = await pool.query(
+        'SELECT id FROM roles WHERE name = $1',
+        [currentRole]
       );
-      const isManager = roleIds.some(rid => 
-        userRolesResult.rows.find(r => r.id === rid)?.name === 'Manager'
+
+      if (roleResult.rows.length === 0) {
+        return res.status(403).json({ error: 'Role not found' });
+      }
+
+      const roleId = roleResult.rows[0].id;
+
+      // Check if role has the required permission
+      const permissionResult = await pool.query(
+        `SELECT COUNT(*) FROM role_permissions rp
+         INNER JOIN permissions p ON rp.permission_id = p.id
+         WHERE rp.role_id = $1 AND p.module = $2 AND p.name = $3`,
+        [roleId, module, permission]
       );
-      if (isAdmin || isManager) {
+
+      if (parseInt(permissionResult.rows[0].count) > 0) {
+        // Update req.user with fresh permissions for next request
+        if (!req.user.permissionsByModule) {
+          req.user.permissionsByModule = {};
+        }
+        if (!req.user.permissionsByModule[module]) {
+          req.user.permissionsByModule[module] = [];
+        }
+        if (!req.user.permissionsByModule[module].includes(permission)) {
+          req.user.permissionsByModule[module].push(permission);
+        }
         return next();
       }
 
@@ -235,6 +310,8 @@ module.exports = {
   requireAdmin,
   requirePermission,
   logActivity,
-  isAdmin
+  isAdmin,
+  enforceStaffRestrictions,
+  enforceDataIsolation
 };
 

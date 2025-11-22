@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { API_URL } from '../utils/constants';
 
 const AuthContext = createContext();
 
@@ -14,8 +15,6 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
   useEffect(() => {
     // Check for existing token
@@ -41,9 +40,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const login = async (phone, password) => {
+  const login = async (phone, password, selectedRole) => {
     try {
-      const response = await axios.post(`${API_URL}/auth/login`, { phone, password });
+      const response = await axios.post(`${API_URL}/auth/login`, { 
+        phone, 
+        password, 
+        selected_role: selectedRole 
+      });
       const { token, user } = response.data;
       localStorage.setItem('token', token);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
@@ -69,14 +72,32 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Helper function to check if user has permission for a module
+  const hasPermission = (module, permission) => {
+    if (!user) return false;
+    // Admin always has all permissions
+    if (user.isAdmin || user.currentRole === 'Admin') return true;
+    
+    // Check permissionsByModule from user object
+    if (user.permissionsByModule && user.permissionsByModule[module]) {
+      return user.permissionsByModule[module].includes(permission);
+    }
+    
+    return false;
+  };
+
   const value = {
     user,
     loading,
     login,
     logout,
     isAuthenticated: !!user,
-    isAdmin: user?.roles?.some(r => r.toLowerCase() === 'admin') || user?.isAdmin || false,
-    isManager: user?.roles?.some(r => r.toLowerCase() === 'manager') || user?.isManager || false
+    isAdmin: user?.currentRole === 'Admin' || user?.roles?.some(r => r.toLowerCase() === 'admin') || user?.isAdmin || false,
+    isManager: user?.currentRole === 'Manager' || user?.roles?.some(r => r.toLowerCase() === 'manager') || user?.isManager || false,
+    isStaff: user?.currentRole === 'Staff' || user?.roles?.some(r => r.toLowerCase() === 'staff') || false,
+    currentRole: user?.currentRole || null,
+    hasPermission: hasPermission,
+    permissionsByModule: user?.permissionsByModule || {}
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -11,17 +11,45 @@ import ReportsPage from '../components/pages/ReportsPage';
 const Dashboard = () => {
   const [activePage, setActivePage] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [navigationParams, setNavigationParams] = useState(null);
+  const [hideSidebar, setHideSidebar] = useState(false);
+
+  const handleNavigate = (page, params = null) => {
+    setNavigationParams(params);
+    setActivePage(page);
+  };
+
+  // Clear navigation params when navigating back to dashboard
+  const handlePageChange = (page) => {
+    if (page === 'dashboard') {
+      setNavigationParams(null);
+    }
+    setActivePage(page);
+    // Reset sidebar visibility when navigating away from entry screens
+    setHideSidebar(false);
+  };
+
+  // Determine if sidebar should be hidden
+  const shouldHideSidebar = hideSidebar && (activePage === 'stock-check' || activePage === 'liter-statement');
 
   const renderPage = () => {
     switch (activePage) {
       case 'dashboard':
-        return <DashboardPage />;
+        return <DashboardPage onNavigate={handleNavigate} />;
       case 'daily-business':
-        return <DailyBusinessPage />;
+        return <DailyBusinessPage navigationParams={navigationParams} onNavigationComplete={() => setNavigationParams(null)} />;
       case 'stock-check':
-        return <StockCheckPage />;
+        return <StockCheckPage 
+          navigationParams={navigationParams} 
+          onNavigationComplete={() => setNavigationParams(null)}
+          onViewChange={(isEntryMode) => setHideSidebar(isEntryMode)}
+        />;
       case 'liter-statement':
-        return <LiterStatementPage />;
+        return <LiterStatementPage 
+          navigationParams={navigationParams} 
+          onNavigationComplete={() => setNavigationParams(null)}
+          onViewChange={(isEntryMode) => setHideSidebar(isEntryMode)}
+        />;
       case 'users':
         return <UsersPage />;
       case 'roles':
@@ -29,29 +57,38 @@ const Dashboard = () => {
       case 'reports':
         return <ReportsPage />;
       default:
-        return <DashboardPage />;
+        return <DashboardPage onNavigate={handleNavigate} />;
     }
   };
 
   return (
-    <div className="flex h-screen bg-gradient-to-br from-slate-100 to-slate-200">
-      <Sidebar
-        activePage={activePage}
-        setActivePage={setActivePage}
-        sidebarOpen={sidebarOpen}
-        setSidebarOpen={setSidebarOpen}
-      />
+    <div className="flex h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/30">
+      {!shouldHideSidebar && (
+        <Sidebar
+          activePage={activePage}
+          setActivePage={handlePageChange}
+          sidebarOpen={sidebarOpen}
+          setSidebarOpen={setSidebarOpen}
+        />
+      )}
       
-      <main className={`flex-1 overflow-y-auto transition-all duration-300 ${sidebarOpen ? 'md:ml-0' : 'md:ml-64'}`}>
-        <div className="p-6 md:p-8">
+      <main className={`flex-1 overflow-y-auto transition-all duration-300 ${shouldHideSidebar ? 'md:ml-0' : (sidebarOpen ? 'md:ml-0' : 'md:ml-64')}`}>
+        <div className="p-4 sm:p-6 md:p-8 min-h-full">
           {/* Mobile Header */}
-          <div className="md:hidden mb-6">
+          <div className="md:hidden mb-4 sm:mb-6 flex items-center justify-between bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-lg">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 rounded-lg hover:bg-gray-200 transition-colors"
+              className="p-2 rounded-xl hover:bg-gray-100 transition-all duration-300 btn-hover-scale"
+              aria-label="Toggle sidebar"
             >
-              <i className="fas fa-bars text-2xl text-primary"></i>
+              <i className="fas fa-bars text-xl sm:text-2xl text-primary"></i>
             </button>
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 sm:w-8 sm:h-8 bg-gradient-to-br from-primary to-accent rounded-lg flex items-center justify-center">
+                <i className="fas fa-chart-line text-white text-xs sm:text-sm"></i>
+              </div>
+              <span className="font-bold gradient-text text-sm sm:text-base">BizTracker</span>
+            </div>
           </div>
           
           {renderPage()}
@@ -61,7 +98,7 @@ const Dashboard = () => {
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden transition-opacity duration-300"
           onClick={() => setSidebarOpen(false)}
         ></div>
       )}

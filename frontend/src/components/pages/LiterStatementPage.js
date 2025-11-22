@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
+import { API_URL } from '../../utils/constants';
 // Import html2pdf dynamically to avoid SSR issues
 let html2pdf;
 if (typeof window !== 'undefined') {
   html2pdf = require('html2pdf.js');
 }
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-
-const LiterStatementPage = () => {
-  const { user } = useAuth();
+const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
+  const { user, hasPermission } = useAuth();
   const [view, setView] = useState('list'); // 'list' or 'register'
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -38,6 +37,7 @@ const LiterStatementPage = () => {
   const mainBrands = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB', 'Wine'];
   const beerBrand = 'Beer';
   const sheetRef = useRef(null);
+  const [openingBalanceAutoFilled, setOpeningBalanceAutoFilled] = useState(false);
 
   // Load statements list
   useEffect(() => {
@@ -46,10 +46,123 @@ const LiterStatementPage = () => {
     }
   }, [view]);
 
+  // Handle navigation parameters from dashboard
+  useEffect(() => {
+    if (navigationParams && view === 'list') {
+      if (navigationParams.filterMonth) {
+        // Set month filter if needed
+        const [year, month] = navigationParams.filterMonth.split('-');
+        // You can add month filtering logic here if needed
+      }
+      if (navigationParams.statementId) {
+        // Find and highlight the statement
+        setTimeout(() => {
+          const statementElement = document.getElementById(`statement-${navigationParams.statementId}`);
+          if (statementElement) {
+            statementElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            statementElement.classList.add('ring-2', 'ring-primary', 'ring-offset-2');
+            setTimeout(() => {
+              statementElement.classList.remove('ring-2', 'ring-primary', 'ring-offset-2');
+            }, 3000);
+          }
+          // Clear navigation params after processing
+          if (onNavigationComplete) {
+            setTimeout(() => onNavigationComplete(), 1000);
+          }
+        }, 500);
+      } else if (onNavigationComplete) {
+        // Clear params even if no statementId
+        setTimeout(() => onNavigationComplete(), 500);
+      }
+    }
+  }, [navigationParams, view, onNavigationComplete]);
+
   // Calculate totals whenever form data changes
   useEffect(() => {
     calculateReport();
   }, [formData]);
+
+  // Notify parent when entering/exiting entry mode
+  useEffect(() => {
+    if (onViewChange) {
+      onViewChange(view === 'register');
+    }
+  }, [view, onViewChange]);
+
+  // Auto-fill shop name from user profile when creating new statement
+  useEffect(() => {
+    if (view === 'register' && !currentStatementId && user && user.shop_name && !formData.shop_name) {
+      setFormData(prev => ({
+        ...prev,
+        shop_name: user.shop_name || ''
+      }));
+    }
+  }, [view, currentStatementId, user]);
+
+  // Auto-fill opening balance from previous month when month is selected
+  useEffect(() => {
+    const fetchPreviousClosingBalance = async () => {
+      // Only fetch if creating new statement (not editing) and month is selected
+      if (view === 'register' && !currentStatementId && formData.month) {
+        try {
+          const [year, month] = formData.month.split('-');
+          const token = localStorage.getItem('token');
+          
+          const response = await axios.get(
+            `${API_URL}/liter-statements/previous-closing/${month}/${year}`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+
+          if (response.data.closingBalances) {
+            const closingBalances = response.data.closingBalances;
+            
+            // Update opening balance for each category
+            const updatedCategories = { ...formData.categories };
+            Object.keys(closingBalances).forEach(category => {
+              if (updatedCategories[category]) {
+                updatedCategories[category] = {
+                  ...updatedCategories[category],
+                  opening: closingBalances[category] > 0 ? closingBalances[category].toFixed(3) : ''
+                };
+              }
+            });
+
+            setFormData(prev => ({
+              ...prev,
+              categories: updatedCategories
+            }));
+
+            setOpeningBalanceAutoFilled(true);
+
+            // Hide calc/direct buttons and show input fields for opening balance
+            setTimeout(() => {
+              Object.keys(closingBalances).forEach(category => {
+                if (closingBalances[category] > 0) {
+                  const inputId = `input-Open-${category}`;
+                  const input = document.getElementById(inputId);
+                  const controls = input?.previousElementSibling;
+                  if (input && controls) {
+                    controls.style.display = 'none';
+                    input.style.display = 'block';
+                  }
+                }
+              });
+            }, 100);
+          } else {
+            setOpeningBalanceAutoFilled(false);
+          }
+        } catch (error) {
+          console.error('Error fetching previous closing balance:', error);
+          setOpeningBalanceAutoFilled(false);
+        }
+      } else if (currentStatementId) {
+        // When editing, opening balance is not auto-filled
+        setOpeningBalanceAutoFilled(false);
+      }
+    };
+
+    fetchPreviousClosingBalance();
+  }, [formData.month, view, currentStatementId]);
 
   const loadStatements = async () => {
     try {
@@ -135,7 +248,7 @@ const LiterStatementPage = () => {
   const resetForm = () => {
     setFormData({
       range: '',
-      shop_name: '',
+      shop_name: user?.shop_name || '',
       month: '',
       code: '',
       categories: {
@@ -149,6 +262,7 @@ const LiterStatementPage = () => {
       }
     });
     setCurrentStatementId(null);
+    setOpeningBalanceAutoFilled(false);
   };
 
   const handleInputChange = (category, field, value) => {
@@ -438,15 +552,17 @@ const LiterStatementPage = () => {
               <h2 className="text-xl font-bold flex items-center">
                 <i className="fas fa-file-alt mr-2"></i> My Liter Statement Reports
               </h2>
-              <button
-                onClick={() => {
-                  resetForm();
-                  setView('register');
-                }}
-                className="bg-green-500 hover:bg-green-600 px-4 py-2 rounded-lg font-semibold transition-colors flex items-center gap-2"
-              >
-                <i className="fas fa-plus-circle"></i> Create New Report
-              </button>
+              {hasPermission('liter_statement', 'create') && (
+                <button
+                  onClick={() => {
+                    resetForm();
+                    setView('register');
+                  }}
+                  className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
+                >
+                  <i className="fas fa-plus-circle"></i> Create New Report
+                </button>
+              )}
             </div>
 
             <div className="p-0">
@@ -478,15 +594,17 @@ const LiterStatementPage = () => {
                           <i className="fas fa-folder-open text-4xl mb-4 block"></i>
                           <h3 className="text-lg font-semibold mb-2">No Reports Found</h3>
                           <p className="mb-4">You haven't created any stock reports yet.</p>
-                          <button
-                            onClick={() => {
-                              resetForm();
-                              setView('register');
-                            }}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
-                          >
-                            <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
-                          </button>
+                          {hasPermission('liter_statement', 'create') && (
+                            <button
+                              onClick={() => {
+                                resetForm();
+                                setView('register');
+                              }}
+                              className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
+                            >
+                              <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -502,7 +620,7 @@ const LiterStatementPage = () => {
                       };
 
                       return (
-                        <tr key={stmt.id} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
+                        <tr key={stmt.id} id={`statement-${stmt.id}`} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
                           <td className="p-3 text-sm">{index + 1}</td>
                           <td className="p-3 text-sm font-medium">{formatMonth(stmt.month, stmt.year)}</td>
                           <td className="p-3 text-sm">{totals.opening}</td>
@@ -512,24 +630,30 @@ const LiterStatementPage = () => {
                           <td className="p-3 text-sm font-bold">{totals.closing}</td>
                           <td className="p-3 text-sm font-bold">{totals.beer}</td>
                           <td className="p-3 text-sm space-x-2">
-                            <button
-                              onClick={() => loadStatement(stmt.id)}
-                              className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-xs font-medium"
-                            >
-                              <i className="fas fa-edit mr-1"></i> Edit
-                            </button>
-                            <button
-                              onClick={() => deleteStatement(stmt.id)}
-                              className="bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-xs font-medium"
-                            >
-                              <i className="fas fa-trash mr-1"></i> Delete
-                            </button>
-                            <button
-                              onClick={() => downloadPDF(stmt.id)}
-                              className="bg-purple-500 hover:bg-purple-600 text-white px-3 py-1 rounded text-xs font-medium"
-                            >
-                              <i className="fas fa-download mr-1"></i> PDF
-                            </button>
+                            {hasPermission('liter_statement', 'edit') && (
+                              <button
+                                onClick={() => loadStatement(stmt.id)}
+                                className="bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              >
+                                <i className="fas fa-edit"></i> Edit
+                              </button>
+                            )}
+                            {hasPermission('liter_statement', 'delete') && (
+                              <button
+                                onClick={() => deleteStatement(stmt.id)}
+                                className="bg-gradient-to-r from-red-500 to-pink-500 hover:from-red-600 hover:to-pink-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              >
+                                <i className="fas fa-trash"></i> Delete
+                              </button>
+                            )}
+                            {hasPermission('liter_statement', 'view') && (
+                              <button
+                                onClick={() => downloadPDF(stmt.id)}
+                                className="bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              >
+                                <i className="fas fa-download"></i> PDF
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -554,12 +678,14 @@ const LiterStatementPage = () => {
               <h1 className="text-xl font-bold flex items-center">
                 <i className="fas fa-chart-bar mr-2"></i> Liter Statement
               </h1>
-              <button
-                onClick={() => downloadPDF()}
-                className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg transition-colors flex items-center gap-2"
-              >
-                <i className="fas fa-file-pdf"></i> Download PDF
-              </button>
+              {hasPermission('liter_statement', 'view') && (
+                <button
+                  onClick={() => downloadPDF()}
+                  className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl transition-all duration-300 flex items-center gap-2 font-semibold shadow-sm hover:shadow-md"
+                >
+                  <i className="fas fa-file-pdf"></i> Download PDF
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -567,22 +693,24 @@ const LiterStatementPage = () => {
                   setView('list');
                   resetForm();
                 }}
-                className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg transition-colors flex items-center gap-2"
+                className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl transition-all duration-300 flex items-center gap-2 font-semibold shadow-sm hover:shadow-md"
               >
                 <i className="fas fa-arrow-left"></i> Back to List
               </button>
-              <button
-                onClick={saveStatement}
-                disabled={loading}
-                className="bg-green-500 hover:bg-green-600 px-4 py-2 rounded-lg transition-colors flex items-center gap-2 font-semibold disabled:opacity-50"
-              >
-                {loading ? (
-                  <div className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                ) : (
-                  <i className="fas fa-save"></i>
-                )}
-                Save Record
-              </button>
+              {(currentStatementId ? hasPermission('liter_statement', 'edit') : hasPermission('liter_statement', 'create')) && (
+                <button
+                  onClick={saveStatement}
+                  disabled={loading}
+                  className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-2.5 rounded-xl transition-all duration-300 flex items-center gap-2 font-bold shadow-lg hover:shadow-xl disabled:opacity-50 btn-hover-lift"
+                >
+                  {loading ? (
+                    <div className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                  ) : (
+                    <i className="fas fa-save"></i>
+                  )}
+                  Save Record
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -711,10 +839,16 @@ const LiterStatementPage = () => {
                           className="data-input"
                           step="0.001"
                           min="0"
-                          style={{ display: 'none' }}
+                          style={{ 
+                            display: 'none',
+                            backgroundColor: (openingBalanceAutoFilled && !currentStatementId) ? '#f0f9ff' : 'white',
+                            cursor: (openingBalanceAutoFilled && !currentStatementId) ? 'not-allowed' : 'text'
+                          }}
                           value={formData.categories[brand]?.opening || ''}
                           onChange={(e) => handleInputChange(brand, 'opening', e.target.value)}
                           placeholder="0"
+                          readOnly={openingBalanceAutoFilled && !currentStatementId}
+                          title={openingBalanceAutoFilled && !currentStatementId ? 'Auto-filled from previous month (read-only)' : ''}
                         />
                       </div>
                     </td>
@@ -744,10 +878,16 @@ const LiterStatementPage = () => {
                         className="data-input"
                         step="0.001"
                         min="0"
-                        style={{ display: 'none' }}
+                        style={{ 
+                          display: 'none',
+                          backgroundColor: (openingBalanceAutoFilled && !currentStatementId) ? '#f0f9ff' : 'white',
+                          cursor: (openingBalanceAutoFilled && !currentStatementId) ? 'not-allowed' : 'text'
+                        }}
                         value={formData.categories.Beer?.opening || ''}
                         onChange={(e) => handleInputChange('Beer', 'opening', e.target.value)}
                         placeholder="0"
+                        readOnly={openingBalanceAutoFilled && !currentStatementId}
+                        title={openingBalanceAutoFilled && !currentStatementId ? 'Auto-filled from previous month (read-only)' : ''}
                       />
                     </div>
                   </td>
@@ -1024,13 +1164,13 @@ const LiterStatementPage = () => {
             <div className="p-4 border-t bg-gray-50 flex justify-end gap-2 rounded-b-xl">
               <button
                 onClick={applyCalculation}
-                className="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-lg font-semibold flex items-center gap-2"
+                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
               >
                 <i className="fas fa-check"></i> OK
               </button>
               <button
                 onClick={closeModal}
-                className="bg-gray-300 hover:bg-gray-400 text-gray-800 px-6 py-2 rounded-lg font-semibold flex items-center gap-2"
+                className="bg-gradient-to-r from-gray-300 to-gray-400 hover:from-gray-400 hover:to-gray-500 text-gray-800 px-6 py-2.5 rounded-xl font-bold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-2 btn-hover-lift"
               >
                 <i className="fas fa-times"></i> Cancel
               </button>

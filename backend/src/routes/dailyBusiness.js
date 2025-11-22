@@ -1,7 +1,7 @@
 const express = require('express');
 const { body, validationResult, query } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission, logActivity, isAdmin } = require('../middleware/auth');
+const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestrictions, enforceDataIsolation } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -40,9 +40,22 @@ function calculateTotals(data) {
   };
 }
 
+async function getPreviousClosingBalance(userId, businessDate) {
+  const result = await pool.query(
+    `SELECT closing_balance, business_date
+     FROM daily_business
+     WHERE user_id = $1 AND business_date < $2
+     ORDER BY business_date DESC
+     LIMIT 1`,
+    [userId, businessDate]
+  );
+  return result.rows[0] || null;
+}
+
 // Get daily business records
 router.get('/',
   authenticate,
+  enforceDataIsolation,
   requirePermission('daily_business', 'view'),
   logActivity,
   [
@@ -58,10 +71,13 @@ router.get('/',
       let paramCount = 1;
 
       // Filter by user if not admin or specific userId requested
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
-      if (!userIsAdmin && !userId) {
+      // Apply data isolation for Manager and Staff (from middleware)
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ` AND user_id = $${paramCount++}`;
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin && !userId) {
         // Non-admin users can only see their own data
         query += ` AND user_id = $${paramCount++}`;
         params.push(req.user.id);
@@ -93,6 +109,37 @@ router.get('/',
   }
 );
 
+// Get suggested opening balance (previous day's closing)
+router.get('/opening-balance',
+  authenticate,
+  requirePermission('daily_business', 'create'),
+  [
+    query('business_date').isISO8601().withMessage('Valid date is required')
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { business_date } = req.query;
+      const previousRecord = await getPreviousClosingBalance(req.user.id, business_date);
+
+      if (!previousRecord) {
+        return res.json({ opening_balance: null, source_date: null });
+      }
+
+      res.json({
+        opening_balance: parseFloat(previousRecord.closing_balance) || 0,
+        source_date: previousRecord.business_date
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Get daily business by ID
 router.get('/:id', authenticate, requirePermission('daily_business', 'view'), logActivity, async (req, res, next) => {
   try {
@@ -107,8 +154,7 @@ router.get('/:id', authenticate, requirePermission('daily_business', 'view'), lo
 
     // Check permission (users can only view their own unless admin)
     const record = result.rows[0];
-    const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+    const userIsAdmin = isAdmin(req.user);
     
     if (!userIsAdmin && record.user_id !== req.user.id) {
       return res.status(403).json({ error: 'Access denied' });
@@ -170,9 +216,15 @@ router.post('/',
         return res.status(400).json({ error: 'Record already exists for this date' });
       }
 
+      const previousRecord = await getPreviousClosingBalance(req.user.id, business_date);
+      const initialOpeningBalance = parseFloat(opening_balance) || 0;
+      const finalOpeningBalance = previousRecord
+        ? parseFloat(previousRecord.closing_balance) || 0
+        : initialOpeningBalance;
+
       // Calculate totals
       const { businessIncome, totalIncome, totalExpenses, netProfit, closingBalance } = calculateTotals({
-        opening_balance,
+        opening_balance: finalOpeningBalance,
         cash,
         gpay,
         debit_card,
@@ -193,13 +245,20 @@ router.post('/',
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
         RETURNING *`,
         [
-          req.user.id, business_date, opening_balance, cash, gpay, debit_card, credit_card,
+          req.user.id, business_date, finalOpeningBalance, cash, gpay, debit_card, credit_card,
           excise_person, police_person, food, salary_payment, other_expenses,
           totalIncome, totalExpenses, netProfit, closingBalance
         ]
       );
 
-      res.status(201).json({ record: result.rows[0], message: 'Daily business record created successfully' });
+      res.status(201).json({
+        record: result.rows[0],
+        message: 'Daily business record created successfully',
+        autoOpeningBalance: previousRecord ? {
+          value: finalOpeningBalance,
+          sourceDate: previousRecord.business_date
+        } : null
+      });
     } catch (error) {
       next(error);
     }
@@ -209,6 +268,7 @@ router.post('/',
 // Update daily business record
 router.put('/:id',
   authenticate,
+  enforceStaffRestrictions,
   requirePermission('daily_business', 'edit'),
   logActivity,
   [
@@ -242,8 +302,7 @@ router.put('/:id',
       const record = existing.rows[0];
 
       // Check permission
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
       if (!userIsAdmin && record.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
@@ -295,7 +354,7 @@ router.put('/:id',
 );
 
 // Delete daily business record
-router.delete('/:id', authenticate, requirePermission('daily_business', 'delete'), logActivity, async (req, res, next) => {
+router.delete('/:id', authenticate, enforceStaffRestrictions, requirePermission('daily_business', 'delete'), logActivity, async (req, res, next) => {
   try {
     const { id } = req.params;
 
@@ -306,8 +365,7 @@ router.delete('/:id', authenticate, requirePermission('daily_business', 'delete'
     }
 
     // Check permission
-    const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+    const userIsAdmin = isAdmin(req.user);
     
     if (!userIsAdmin && existing.rows[0].user_id !== req.user.id) {
       return res.status(403).json({ error: 'Access denied' });

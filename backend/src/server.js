@@ -9,6 +9,7 @@ const { pool } = require('./database/connection');
 const redisClient = require('./database/redis');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
+const rolesRoutes = require('./routes/roles');
 const dailyBusinessRoutes = require('./routes/dailyBusiness');
 const stockRoutes = require('./routes/stock');
 const literStatementRoutes = require('./routes/literStatement');
@@ -64,6 +65,7 @@ app.get('/health', async (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/roles', rolesRoutes);
 app.use('/api/daily-business', dailyBusinessRoutes);
 app.use('/api/stock', stockRoutes);
 app.use('/api/liter-statements', literStatementRoutes);
@@ -72,12 +74,13 @@ app.use('/api/activity', activityRoutes);
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
-    error: {
-      message: err.message || 'Internal Server Error',
-      ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
-    }
+  console.error('[ERROR HANDLER]', err.stack || err);
+  const statusCode = err.status || err.statusCode || 500;
+  const message = err.message || 'Internal Server Error';
+  
+  res.status(statusCode).json({
+    error: message,
+    ...(process.env.NODE_ENV === 'development' && { stack: err.stack, details: err })
   });
 });
 
@@ -93,9 +96,14 @@ async function startServer() {
     await pool.query('SELECT NOW()');
     console.log('✓ Database connected');
 
-    // Test Redis connection
-    await redisClient.ping();
-    console.log('✓ Redis connected');
+    // Test Redis connection (non-blocking - app can run without Redis)
+    try {
+      await redisClient.ping();
+      console.log('✓ Redis connected');
+    } catch (redisError) {
+      console.warn('⚠ Redis connection failed, continuing without Redis:', redisError.message);
+      console.warn('⚠ Some features may be limited');
+    }
 
     app.listen(PORT, () => {
       console.log(`✓ Server running on port ${PORT}`);
@@ -110,10 +118,27 @@ async function startServer() {
 startServer();
 
 // Graceful shutdown
-process.on('SIGTERM', async () => {
-  console.log('SIGTERM received, shutting down gracefully...');
-  await pool.end();
-  await redisClient.quit();
+async function gracefulShutdown(signal) {
+  console.log(`${signal} received, shutting down gracefully...`);
+  try {
+    await pool.end();
+    console.log('✓ Database connection closed');
+  } catch (error) {
+    console.error('Error closing database connection:', error);
+  }
+  
+  try {
+    if (redisClient.isOpen) {
+      await redisClient.quit();
+      console.log('✓ Redis connection closed');
+    }
+  } catch (error) {
+    console.error('Error closing Redis connection:', error);
+  }
+  
   process.exit(0);
-});
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 

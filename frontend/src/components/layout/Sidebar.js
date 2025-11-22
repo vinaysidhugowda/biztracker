@@ -43,34 +43,42 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 bg-white shadow-lg flex-col gap-8 p-6 border-r border-light-gray z-50`}>
-        <div className="text-3xl font-extrabold text-center py-4 bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent relative">
-          BizTracker
-          <div className="absolute bottom-2 left-1/4 w-1/2 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent"></div>
+      <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 bg-white shadow-xl flex-col gap-6 p-6 border-r border-gray-200 z-50`}>
+        <div className="text-2xl font-extrabold text-center py-4 gradient-text relative">
+          <div className="flex items-center justify-center gap-2">
+            <div className="w-10 h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
+              <i className="fas fa-chart-line text-white text-lg"></i>
+            </div>
+            <span>BizTracker</span>
+          </div>
+          <div className="absolute bottom-2 left-1/4 w-1/2 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent rounded-full"></div>
         </div>
 
-        <nav className="flex-1">
-          <ul className="space-y-3">
+        <nav className="flex-1 overflow-y-auto">
+          <ul className="space-y-2">
             {menuItems.map((item) => (
               <li key={item.id}>
                 <button
                   onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center px-5 py-4 rounded-2xl transition-all duration-300 ${
+                  className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 group relative ${
                     (item.page && activePage === item.page) || 
                     (item.submenu && submenuOpen && activePage.startsWith('user'))
-                      ? 'bg-primary text-white shadow-lg'
-                      : 'bg-light text-dark hover:bg-primary/10 hover:shadow-md'
+                      ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg shadow-primary/30'
+                      : 'bg-gray-50 text-gray-700 hover:bg-gradient-to-r hover:from-primary/10 hover:to-accent/10 hover:text-primary hover:shadow-md'
                   }`}
                 >
-                  <i className={`${item.icon} mr-4 text-xl`}></i>
-                  <span className="font-medium">{item.label}</span>
+                  <i className={`${item.icon} mr-3 text-lg ${(item.page && activePage === item.page) ? 'text-white' : 'text-primary group-hover:scale-110'} transition-transform duration-300`}></i>
+                  <span className="font-semibold text-sm">{item.label}</span>
                   {item.submenu && (
-                    <i className={`fas fa-chevron-down ml-auto transition-transform ${submenuOpen ? 'rotate-180' : ''}`}></i>
+                    <i className={`fas fa-chevron-down ml-auto text-xs transition-transform duration-300 ${submenuOpen ? 'rotate-180' : ''}`}></i>
+                  )}
+                  {(item.page && activePage === item.page) && (
+                    <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-white rounded-l-full"></div>
                   )}
                 </button>
                 
                 {item.submenu && submenuOpen && (
-                  <ul className="ml-6 mt-2 space-y-2">
+                  <ul className="ml-4 mt-2 space-y-1.5 border-l-2 border-primary/20 pl-4">
                     {item.submenu.map((subItem) => (
                       <li key={subItem.id}>
                         <button
@@ -78,13 +86,13 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
                             setActivePage(subItem.page);
                             setSidebarOpen(false);
                           }}
-                          className={`w-full flex items-center px-4 py-3 rounded-xl text-sm transition-all ${
+                          className={`w-full flex items-center px-4 py-2.5 rounded-lg text-sm transition-all duration-300 ${
                             activePage === subItem.page
-                              ? 'bg-primary/20 text-primary font-semibold'
-                              : 'text-dark hover:bg-gray-100'
+                              ? 'bg-gradient-to-r from-primary/20 to-accent/20 text-primary font-bold shadow-sm border-l-2 border-primary'
+                              : 'text-gray-600 hover:bg-gray-100 hover:text-primary'
                           }`}
                         >
-                          <i className={`${subItem.icon} mr-3`}></i>
+                          <i className={`${subItem.icon} mr-2.5 text-sm`}></i>
                           {subItem.label}
                         </button>
                       </li>
@@ -96,47 +104,60 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
           </ul>
         </nav>
 
-        <button
-          onClick={handleLogout}
-          className="flex items-center px-5 py-4 rounded-2xl bg-danger/10 text-danger hover:bg-danger hover:text-white transition-all duration-300 font-medium"
-        >
-          <i className="fas fa-sign-out-alt mr-4"></i>
-          Logout
-        </button>
+        <div className="border-t border-gray-200 pt-4">
+          <div className="px-4 py-2 mb-3 text-xs text-gray-500 font-medium">
+            <div className="flex items-center gap-2">
+              <i className="fas fa-user-circle"></i>
+              <span className="truncate">{user?.name || 'User'}</span>
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm shadow-sm hover:shadow-lg btn-hover-lift"
+          >
+            <i className="fas fa-sign-out-alt mr-3"></i>
+            Logout
+          </button>
+        </div>
       </aside>
 
       {/* Mobile Sidebar */}
       <aside
-        className={`fixed left-0 top-0 h-full w-64 bg-white shadow-2xl flex-col gap-8 p-6 border-r border-light-gray z-50 transform transition-transform duration-300 ${
+        className={`fixed left-0 top-0 h-full w-72 bg-white shadow-2xl flex-col gap-6 p-6 border-r border-gray-200 z-50 transform transition-transform duration-300 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } md:hidden flex`}
       >
-        <div className="text-2xl font-extrabold text-center py-4 bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent">
-          BizTracker
+        <div className="text-xl font-extrabold text-center py-4 gradient-text">
+          <div className="flex items-center justify-center gap-2">
+            <div className="w-8 h-8 bg-gradient-to-br from-primary to-accent rounded-lg flex items-center justify-center">
+              <i className="fas fa-chart-line text-white text-sm"></i>
+            </div>
+            <span>BizTracker</span>
+          </div>
         </div>
 
-        <nav className="flex-1">
-          <ul className="space-y-3">
+        <nav className="flex-1 overflow-y-auto">
+          <ul className="space-y-2">
             {menuItems.map((item) => (
               <li key={item.id}>
                 <button
                   onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center px-5 py-4 rounded-2xl transition-all ${
+                  className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 ${
                     (item.page && activePage === item.page) || 
                     (item.submenu && submenuOpen && activePage.startsWith('user'))
-                      ? 'bg-primary text-white'
-                      : 'bg-light text-dark hover:bg-primary/10'
+                      ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg'
+                      : 'bg-gray-50 text-gray-700 hover:bg-primary/10 hover:text-primary'
                   }`}
                 >
-                  <i className={`${item.icon} mr-4`}></i>
-                  <span className="font-medium">{item.label}</span>
+                  <i className={`${item.icon} mr-3 text-lg`}></i>
+                  <span className="font-semibold text-sm">{item.label}</span>
                   {item.submenu && (
-                    <i className={`fas fa-chevron-down ml-auto transition-transform ${submenuOpen ? 'rotate-180' : ''}`}></i>
+                    <i className={`fas fa-chevron-down ml-auto text-xs transition-transform ${submenuOpen ? 'rotate-180' : ''}`}></i>
                   )}
                 </button>
                 
                 {item.submenu && submenuOpen && (
-                  <ul className="ml-6 mt-2 space-y-2">
+                  <ul className="ml-4 mt-2 space-y-1.5 border-l-2 border-primary/20 pl-4">
                     {item.submenu.map((subItem) => (
                       <li key={subItem.id}>
                         <button
@@ -144,13 +165,13 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
                             setActivePage(subItem.page);
                             setSidebarOpen(false);
                           }}
-                          className={`w-full flex items-center px-4 py-3 rounded-xl text-sm ${
+                          className={`w-full flex items-center px-4 py-2.5 rounded-lg text-sm transition-all ${
                             activePage === subItem.page
-                              ? 'bg-primary/20 text-primary font-semibold'
-                              : 'text-dark'
+                              ? 'bg-primary/20 text-primary font-bold'
+                              : 'text-gray-600 hover:bg-gray-100'
                           }`}
                         >
-                          <i className={`${subItem.icon} mr-3`}></i>
+                          <i className={`${subItem.icon} mr-2.5 text-sm`}></i>
                           {subItem.label}
                         </button>
                       </li>
@@ -162,13 +183,15 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
           </ul>
         </nav>
 
-        <button
-          onClick={handleLogout}
-          className="flex items-center px-5 py-4 rounded-2xl bg-danger/10 text-danger hover:bg-danger hover:text-white transition-all font-medium"
-        >
-          <i className="fas fa-sign-out-alt mr-4"></i>
-          Logout
-        </button>
+        <div className="border-t border-gray-200 pt-4">
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm"
+          >
+            <i className="fas fa-sign-out-alt mr-3"></i>
+            Logout
+          </button>
+        </div>
       </aside>
     </>
   );

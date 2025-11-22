@@ -10,11 +10,56 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'your_jwt_secret_change_in_production';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
+// Helper function to get permissions for a role from database
+async function getRolePermissions(roleName) {
+  try {
+    // Get role ID
+    const roleResult = await pool.query(
+      'SELECT id FROM roles WHERE name = $1',
+      [roleName]
+    );
+
+    if (roleResult.rows.length === 0) {
+      return { permissionsByModule: {}, permissionsList: [] };
+    }
+
+    const roleId = roleResult.rows[0].id;
+
+    // Get all permissions for this role grouped by module
+    const permissionsResult = await pool.query(
+      `SELECT p.name, p.module
+       FROM permissions p
+       INNER JOIN role_permissions rp ON p.id = rp.permission_id
+       WHERE rp.role_id = $1
+       ORDER BY p.module, p.name`,
+      [roleId]
+    );
+
+    // Group permissions by module
+    const permissionsByModule = {};
+    const permissionsList = [];
+
+    permissionsResult.rows.forEach(perm => {
+      if (!permissionsByModule[perm.module]) {
+        permissionsByModule[perm.module] = [];
+      }
+      permissionsByModule[perm.module].push(perm.name);
+      permissionsList.push(`${perm.module}:${perm.name}`);
+    });
+
+    return { permissionsByModule, permissionsList };
+  } catch (error) {
+    console.error('Error fetching role permissions:', error);
+    return { permissionsByModule: {}, permissionsList: [] };
+  }
+}
+
 // Login
 router.post('/login',
   [
     body('phone').trim().isLength({ min: 10, max: 20 }).withMessage('Invalid phone number'),
-    body('password').trim().isLength({ min: 1 }).withMessage('Password is required')
+    body('password').trim().isLength({ min: 1 }).withMessage('Password is required'),
+    body('selected_role').trim().isIn(['Admin', 'Manager', 'Staff']).withMessage('Selected role must be Admin, Manager, or Staff')
   ],
   async (req, res, next) => {
     try {
@@ -23,9 +68,9 @@ router.post('/login',
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { phone, password } = req.body;
+      const { phone, password, selected_role } = req.body;
 
-      // Find user by phone
+      // Find user by phone (single query)
       const userResult = await pool.query(
         'SELECT id, name, phone, shop_name, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',
         [phone]
@@ -41,30 +86,54 @@ router.post('/login',
         return res.status(401).json({ error: 'Account is inactive' });
       }
 
-      // Check password against admin, manager, or staff password
-      const userRoles = Array.isArray(user.roles) ? user.roles : [];
-      const isAdminLogin = userRoles.some(r => r.toLowerCase() === 'admin') && 
-                           user.admin_password_hash && 
-                           await bcrypt.compare(password, user.admin_password_hash);
+      // Dynamic password check based on selected_role
+      let passwordMatch = false;
+      let passwordHash = null;
+      let currentRole = null;
 
-      const isManagerLogin = userRoles.some(r => r.toLowerCase() === 'manager') && 
-                             user.manager_password_hash && 
-                             await bcrypt.compare(password, user.manager_password_hash);
+      if (selected_role === 'Admin') {
+        passwordHash = user.admin_password_hash;
+        currentRole = 'Admin';
+      } else if (selected_role === 'Manager') {
+        passwordHash = user.manager_password_hash;
+        currentRole = 'Manager';
+      } else if (selected_role === 'Staff') {
+        passwordHash = user.staff_password_hash;
+        currentRole = 'Staff';
+      }
 
-      const isStaffLogin = userRoles.some(r => r.toLowerCase() === 'staff') && 
-                           user.staff_password_hash && 
-                           await bcrypt.compare(password, user.staff_password_hash);
+      if (!passwordHash) {
+        return res.status(401).json({ error: `No ${selected_role} password found for this user` });
+      }
 
-      if (!isAdminLogin && !isManagerLogin && !isStaffLogin) {
+      // Check password against the dynamically selected hash
+      passwordMatch = await bcrypt.compare(password, passwordHash);
+
+      if (!passwordMatch) {
         return res.status(401).json({ error: 'Invalid phone number or password' });
       }
 
-      // Generate JWT token
-      const token = jwt.sign(
-        { userId: user.id, phone: user.phone, isAdmin: isAdminLogin, isManager: isManagerLogin },
-        JWT_SECRET,
-        { expiresIn: JWT_EXPIRES_IN }
-      );
+      // Get role-specific permissions from database
+      const { permissionsByModule, permissionsList } = await getRolePermissions(currentRole);
+      
+      const userRoles = Array.isArray(user.roles) ? user.roles : [];
+      const isAdmin = currentRole === 'Admin';
+      const isManager = currentRole === 'Manager';
+      const isStaff = currentRole === 'Staff';
+
+      // Generate JWT token with role and permissions
+      const tokenPayload = {
+        userId: user.id,
+        phone: user.phone,
+        currentRole: currentRole,
+        permissions: permissionsList,
+        permissionsByModule: permissionsByModule,
+        isAdmin: isAdmin,
+        isManager: isManager,
+        isStaff: isStaff
+      };
+
+      const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
 
       // Store session in Redis
       await redisClient.setEx(`session:${user.id}`, 7 * 24 * 60 * 60, token);
@@ -76,7 +145,7 @@ router.post('/login',
           user.id,
           'LOGIN',
           'auth',
-          JSON.stringify({ phone, loginType: isManagerLogin ? 'manager' : 'staff' }),
+          JSON.stringify({ phone, loginType: currentRole.toLowerCase() }),
           req.ip || req.connection.remoteAddress,
           req.get('user-agent')
         ]
@@ -91,8 +160,12 @@ router.post('/login',
           phone: user.phone,
           shop_name: user.shop_name,
           roles: user.roles,
-          isAdmin: isAdminLogin,
-          isManager: isManagerLogin
+          currentRole: currentRole,
+          permissions: permissionsList,
+          permissionsByModule: permissionsByModule,
+          isAdmin: isAdmin,
+          isManager: isManager,
+          isStaff: isStaff
         }
       });
     } catch (error) {
@@ -143,8 +216,25 @@ router.post('/logout', authenticate, async (req, res, next) => {
 router.get('/me', authenticate, async (req, res, next) => {
   try {
     const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const isAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
-    const isManager = userRoles.some(r => r.toLowerCase() === 'manager');
+    const currentRole = req.user.currentRole || null;
+    
+    // Fetch fresh permissions from database based on currentRole
+    let permissionsByModule = {};
+    let permissionsList = [];
+    
+    if (currentRole) {
+      const permissionsData = await getRolePermissions(currentRole);
+      permissionsByModule = permissionsData.permissionsByModule;
+      permissionsList = permissionsData.permissionsList;
+    } else if (req.user.permissionsByModule) {
+      // Fallback to token permissions if currentRole not available
+      permissionsByModule = req.user.permissionsByModule;
+      permissionsList = req.user.permissions || [];
+    }
+    
+    const isAdmin = req.user.isAdmin || userRoles.some(r => r.toLowerCase() === 'admin');
+    const isManager = req.user.isManager || userRoles.some(r => r.toLowerCase() === 'manager');
+    const isStaff = req.user.isStaff || userRoles.some(r => r.toLowerCase() === 'staff');
     
     res.json({
       user: {
@@ -153,8 +243,12 @@ router.get('/me', authenticate, async (req, res, next) => {
         phone: req.user.phone,
         shop_name: req.user.shop_name,
         roles: req.user.roles,
-        isAdmin,
-        isManager
+        currentRole: currentRole,
+        permissions: permissionsList,
+        permissionsByModule: permissionsByModule,
+        isAdmin: isAdmin,
+        isManager: isManager,
+        isStaff: isStaff
       }
     });
   } catch (error) {

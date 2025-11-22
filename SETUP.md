@@ -2,9 +2,9 @@
 
 ## Prerequisites
 
-- Node.js 18+ installed
+- Node.js 20+ installed
 - Docker and Docker Compose installed (recommended)
-- PostgreSQL 14+ (if not using Docker)
+- PostgreSQL 16+ (if not using Docker)
 - Redis 7+ (if not using Docker)
 
 ## Quick Start with Docker

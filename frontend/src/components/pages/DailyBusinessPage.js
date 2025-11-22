@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../context/AuthContext';
+import { getErrorMessage, formatRupee, formatDate, parseNum } from '../../utils/errorHandler';
+import { API_URL } from '../../utils/constants';
 
-const DailyBusinessPage = () => {
-  const { user } = useAuth();
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
+  const { hasPermission } = useAuth();
 
   // Form state
   const [showForm, setShowForm] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
+  const [viewingRecord, setViewingRecord] = useState(null);
   const [formData, setFormData] = useState({
     business_date: new Date().toISOString().split('T')[0],
     opening_balance: '',
@@ -28,6 +30,9 @@ const DailyBusinessPage = () => {
   const [records, setRecords] = useState([]);
   const [filteredRecords, setFilteredRecords] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [rateLimited, setRateLimited] = useState(false);
+  const retryCountRef = useRef(0);
+  const loadingRef = useRef(false); // Prevent concurrent calls
 
   // Filter state
   const [startDate, setStartDate] = useState('');
@@ -42,88 +47,252 @@ const DailyBusinessPage = () => {
     closingBalance: 0
   });
 
+  const [openingBalanceMeta, setOpeningBalanceMeta] = useState({
+    autoApplied: false,
+    sourceDate: null,
+    loading: false,
+    error: null
+  });
+
   // Load records on mount
   useEffect(() => {
-    loadRecords();
-  }, []);
+    // Load all records on mount - client-side filtering will handle date filters
+    // This avoids multiple API calls when navigating from dashboard
+    if (!loadingRef.current) {
+      loadRecords();
+    }
+  }, []); // Only run once on mount
 
-  // Update summary when records change
+  // Handle navigation parameters from dashboard
   useEffect(() => {
-    calculateSummary();
-  }, [records]);
+    if (navigationParams?.filterDate) {
+      // Set date filters - client-side filtering will handle showing the right records
+      const filterDate = navigationParams.filterDate;
+      setStartDate(filterDate);
+      setEndDate(filterDate);
+      // If records are already loaded, filters will apply automatically
+      // If not loaded yet, wait for loadRecords to complete then filters will apply
+    }
+  }, [navigationParams?.filterDate]); // Only update filters if filterDate changes
+
+  // Handle record highlighting from navigation params
+  useEffect(() => {
+    if (navigationParams?.recordId) {
+      // Wait for records to load, then highlight
+      const timer = setTimeout(() => {
+        const recordElement = document.getElementById(`record-${navigationParams.recordId}`);
+        if (recordElement) {
+          recordElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          recordElement.classList.add('ring-2', 'ring-primary', 'ring-offset-2');
+          setTimeout(() => {
+            recordElement.classList.remove('ring-2', 'ring-primary', 'ring-offset-2');
+          }, 3000);
+        }
+        // Clear navigation params after processing
+        if (onNavigationComplete) {
+          setTimeout(() => onNavigationComplete(), 1000);
+        }
+      }, 1000); // Wait 1 second for records to load
+      
+      return () => clearTimeout(timer);
+    } else if (navigationParams && onNavigationComplete) {
+      // Clear params if no recordId
+      const timer = setTimeout(() => onNavigationComplete(), 500);
+      return () => clearTimeout(timer);
+    }
+  }, [navigationParams?.recordId, filteredRecords.length]); // Wait for records to be filtered
 
   // Apply filters when they change
   useEffect(() => {
     applyFilters();
   }, [records, startDate, endDate, searchTerm]);
 
-  const loadRecords = async () => {
+  useEffect(() => {
+    setSummary(calculateSummary(filteredRecords));
+  }, [filteredRecords]);
+
+  const fetchOpeningBalance = useCallback(async (date) => {
+    if (!date || editingRecord) {
+      setOpeningBalanceMeta(prev => ({
+        autoApplied: false,
+        sourceDate: null,
+        loading: false,
+        error: null
+      }));
+      return;
+    }
+
     try {
+      setOpeningBalanceMeta(prev => ({
+        ...prev,
+        loading: true,
+        error: null
+      }));
+
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setOpeningBalanceMeta({
+          autoApplied: false,
+          sourceDate: null,
+          loading: false,
+          error: 'Authentication required'
+        });
+        return;
+      }
+
+      const response = await axios.get(`${API_URL}/daily-business/opening-balance`, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { business_date: date }
+      });
+
+      const { opening_balance, source_date } = response.data || {};
+
+      if (opening_balance === null || opening_balance === undefined) {
+        setFormData(prev => ({
+          ...prev,
+          opening_balance: ''
+        }));
+        setOpeningBalanceMeta({
+          autoApplied: false,
+          sourceDate: null,
+          loading: false,
+          error: null
+        });
+        return;
+      }
+
+      setFormData(prev => ({
+        ...prev,
+        opening_balance: Number(opening_balance).toFixed(2)
+      }));
+      setOpeningBalanceMeta({
+        autoApplied: true,
+        sourceDate: source_date,
+        loading: false,
+        error: null
+      });
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+      setOpeningBalanceMeta({
+        autoApplied: false,
+        sourceDate: null,
+        loading: false,
+        error: errorMessage
+      });
+    }
+  }, [API_URL, editingRecord]);
+
+  useEffect(() => {
+    if (showForm && !editingRecord) {
+      fetchOpeningBalance(formData.business_date);
+    }
+  }, [showForm, editingRecord, formData.business_date, fetchOpeningBalance]);
+
+  const loadRecords = async (startDateParam = null, endDateParam = null) => {
+    // Prevent concurrent calls
+    if (loadingRef.current) {
+      console.log('Load records already in progress, skipping...');
+      return;
+    }
+
+    try {
+      loadingRef.current = true;
       setLoading(true);
       const token = localStorage.getItem('token');
       if (!token) {
         console.error('No authentication token found');
         return;
       }
+      
+      // Build query parameters
+      const params = {};
+      if (startDateParam) {
+        params.startDate = startDateParam;
+      }
+      if (endDateParam) {
+        params.endDate = endDateParam;
+      }
+      
       const response = await axios.get(`${API_URL}/daily-business`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        params: params
       });
+      
       if (response.data && response.data.records) {
         const sortedRecords = response.data.records.sort((a, b) => 
           new Date(b.business_date) - new Date(a.business_date)
         );
         setRecords(sortedRecords);
         setFilteredRecords(sortedRecords);
+        // Reset retry count and rate limit flag on successful load
+        retryCountRef.current = 0;
+        setRateLimited(false);
+      } else {
+        // No records found
+        setRecords([]);
+        setFilteredRecords([]);
+        // Reset retry count even if no records found
+        retryCountRef.current = 0;
       }
     } catch (error) {
       console.error('Error loading records:', error);
-      let errorMessage = 'Failed to load records';
+      const errorMessage = getErrorMessage(error);
       
-      if (error.response) {
-        if (error.response.data?.error) {
-          errorMessage = typeof error.response.data.error === 'string' 
-            ? error.response.data.error 
-            : JSON.stringify(error.response.data.error);
-        } else if (error.response.data?.message) {
-          errorMessage = error.response.data.message;
-        } else if (error.response.status === 401) {
-          errorMessage = 'Authentication failed. Please login again.';
-        }
-      } else if (error.message) {
-        errorMessage = error.message;
+      // Handle 429 rate limit errors - DO NOT RETRY automatically
+      // This prevents making the rate limit problem worse
+      if (error.response?.status === 429) {
+        console.error('Rate limit exceeded. Please wait a few minutes before trying again.');
+        console.error('The server allows 100 requests per 15 minutes. Please reduce the number of requests.');
+        setRateLimited(true);
+        // Auto-clear rate limit message after 15 minutes
+        setTimeout(() => {
+          setRateLimited(false);
+        }, 15 * 60 * 1000);
+        retryCountRef.current = 0;
+      } else {
+        // Reset retry count and rate limit flag on other errors
+        retryCountRef.current = 0;
+        setRateLimited(false);
       }
       
       console.error('Load records error:', errorMessage);
       // Don't show alert for load errors, just log them
     } finally {
       setLoading(false);
+      loadingRef.current = false;
     }
   };
 
-  const calculateSummary = () => {
-    const totals = records.reduce((acc, record) => {
+  const calculateSummary = (data = []) => {
+    return data.reduce((acc, record) => {
       acc.totalIncome += parseFloat(record.total_income) || 0;
       acc.totalExpenses += parseFloat(record.total_expenses) || 0;
       acc.netProfit += parseFloat(record.net_profit) || 0;
       acc.closingBalance += parseFloat(record.closing_balance) || 0;
       return acc;
     }, { totalIncome: 0, totalExpenses: 0, netProfit: 0, closingBalance: 0 });
-    setSummary(totals);
   };
 
   const applyFilters = () => {
     let filtered = [...records];
 
-    // Date filter
-    if (startDate) {
-      filtered = filtered.filter(record => 
-        new Date(record.business_date) >= new Date(startDate)
-      );
-    }
-    if (endDate) {
-      filtered = filtered.filter(record => 
-        new Date(record.business_date) <= new Date(endDate)
-      );
+    // Date filter - compare date strings directly (YYYY-MM-DD format)
+    if (startDate || endDate) {
+      filtered = filtered.filter(record => {
+        const recordDate = record.business_date?.split('T')[0] || record.business_date;
+        if (!recordDate) return false;
+        
+        // If both start and end dates are the same, do exact match
+        if (startDate && endDate && startDate === endDate) {
+          return recordDate === startDate;
+        }
+        
+        // Otherwise, do range filtering
+        if (startDate && recordDate < startDate) return false;
+        if (endDate && recordDate > endDate) return false;
+        
+        return true;
+      });
     }
 
     // Search filter
@@ -153,10 +322,6 @@ const DailyBusinessPage = () => {
     }));
   };
 
-  const parseNum = (value) => {
-    const v = parseFloat(value);
-    return isFinite(v) ? v : 0;
-  };
 
   const calculateTotals = () => {
     const opening = parseNum(formData.opening_balance);
@@ -186,17 +351,6 @@ const DailyBusinessPage = () => {
     };
   };
 
-  const formatRupee = (value) => {
-    return '₹' + Number(value || 0).toFixed(2);
-  };
-
-  const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('en-IN', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -234,26 +388,7 @@ const DailyBusinessPage = () => {
       loadRecords();
     } catch (error) {
       console.error('Error submitting:', error);
-      let errorMessage = 'Failed to save record';
-      
-      if (error.response) {
-        if (error.response.data?.error) {
-          errorMessage = typeof error.response.data.error === 'string' 
-            ? error.response.data.error 
-            : JSON.stringify(error.response.data.error);
-        } else if (error.response.data?.errors) {
-          // Handle validation errors array
-          const errors = Array.isArray(error.response.data.errors)
-            ? error.response.data.errors.map(err => err.msg || err.message || JSON.stringify(err)).join(', ')
-            : JSON.stringify(error.response.data.errors);
-          errorMessage = errors;
-        } else if (error.response.data?.message) {
-          errorMessage = error.response.data.message;
-        }
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-      
+      const errorMessage = getErrorMessage(error);
       alert(errorMessage);
     }
   };
@@ -274,6 +409,12 @@ const DailyBusinessPage = () => {
     });
     setEditingRecord(null);
     setShowForm(false);
+    setOpeningBalanceMeta({
+      autoApplied: false,
+      sourceDate: null,
+      loading: false,
+      error: null
+    });
   };
 
   const handleEdit = (record) => {
@@ -292,6 +433,12 @@ const DailyBusinessPage = () => {
     });
     setEditingRecord(record);
     setShowForm(true);
+    setOpeningBalanceMeta({
+      autoApplied: false,
+      sourceDate: null,
+      loading: false,
+      error: null
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -307,50 +454,21 @@ const DailyBusinessPage = () => {
       loadRecords();
     } catch (error) {
       console.error('Error deleting:', error);
-      let errorMessage = 'Failed to delete record';
-      
-      if (error.response) {
-        if (error.response.data?.error) {
-          errorMessage = typeof error.response.data.error === 'string' 
-            ? error.response.data.error 
-            : JSON.stringify(error.response.data.error);
-        } else if (error.response.data?.message) {
-          errorMessage = error.response.data.message;
-        }
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-      
+      const errorMessage = getErrorMessage(error);
       alert(errorMessage);
     }
   };
 
   const handleView = (record) => {
-    const details = `
-Daily Business Record
+    setViewingRecord(record);
+  };
 
-Date: ${formatDate(record.business_date)}
-Opening Balance: ${formatRupee(record.opening_balance)}
+  const closeViewModal = () => {
+    setViewingRecord(null);
+  };
 
-Business Income:
-  - Cash: ${formatRupee(record.cash)}
-  - GPay: ${formatRupee(record.gpay)}
-  - Debit Card: ${formatRupee(record.debit_card)}
-  - Credit Card: ${formatRupee(record.credit_card)}
-Total Business Income: ${formatRupee((parseFloat(record.cash || 0) + parseFloat(record.gpay || 0) + parseFloat(record.debit_card || 0) + parseFloat(record.credit_card || 0)))}
-
-Expenses:
-  - Excise Person: ${formatRupee(record.excise_person)}
-  - Police Person: ${formatRupee(record.police_person)}
-  - Food: ${formatRupee(record.food)}
-  - Salary: ${formatRupee(record.salary_payment)}
-  - Other Expenses: ${formatRupee(record.other_expenses)}
-Total Expenses: ${formatRupee(record.total_expenses)}
-
-Net Profit: ${formatRupee(record.net_profit)}
-Closing Balance: ${formatRupee(record.closing_balance)}
-    `;
-    alert(details);
+  const formatAmountForPdf = (value) => {
+    return `INR ${Number(value || 0).toFixed(2)}`;
   };
 
   const generatePDF = (data, filename) => {
@@ -389,12 +507,12 @@ Closing Balance: ${formatRupee(record.closing_balance)}
           color: [220, 255, 220],
           textColor: [0, 100, 0],
           rows: [
-            ['Opening Balance', formatRupee(data.opening_balance)],
-            ['Cash Sales', formatRupee(data.cash)],
-            ['GPay Transactions', formatRupee(data.gpay)],
-            ['Debit Card Payments', formatRupee(data.debit_card)],
-            ['Credit Card Payments', formatRupee(data.credit_card)],
-            ['Total Business Income', formatRupee((parseFloat(data.cash || 0) + parseFloat(data.gpay || 0) + parseFloat(data.debit_card || 0) + parseFloat(data.credit_card || 0)))]
+            ['Opening Balance', formatAmountForPdf(data.opening_balance)],
+            ['Cash Sales', formatAmountForPdf(data.cash)],
+            ['GPay Transactions', formatAmountForPdf(data.gpay)],
+            ['Debit Card Payments', formatAmountForPdf(data.debit_card)],
+            ['Credit Card Payments', formatAmountForPdf(data.credit_card)],
+            ['Total Business Income', formatAmountForPdf((parseFloat(data.cash || 0) + parseFloat(data.gpay || 0) + parseFloat(data.debit_card || 0) + parseFloat(data.credit_card || 0)))]
           ]
         },
         {
@@ -402,12 +520,12 @@ Closing Balance: ${formatRupee(record.closing_balance)}
           color: [255, 220, 220],
           textColor: [150, 0, 0],
           rows: [
-            ['Excise Person Expense', formatRupee(data.excise_person)],
-            ['Police Person Expense', formatRupee(data.police_person)],
-            ['Food Expense', formatRupee(data.food)],
-            ['Salary Payment', formatRupee(data.salary_payment)],
-            ['Other Expenses', formatRupee(data.other_expenses)],
-            ['Total Expenses', formatRupee(data.total_expenses)]
+            ['Excise Person Expense', formatAmountForPdf(data.excise_person)],
+            ['Police Person Expense', formatAmountForPdf(data.police_person)],
+            ['Food Expense', formatAmountForPdf(data.food)],
+            ['Salary Payment', formatAmountForPdf(data.salary_payment)],
+            ['Other Expenses', formatAmountForPdf(data.other_expenses)],
+            ['Total Expenses', formatAmountForPdf(data.total_expenses)]
           ]
         },
         {
@@ -415,8 +533,8 @@ Closing Balance: ${formatRupee(record.closing_balance)}
           color: [220, 220, 255],
           textColor: [60, 60, 150],
           rows: [
-            ['Net Profit', formatRupee(data.net_profit)],
-            ['Closing Balance', formatRupee(data.closing_balance)]
+            ['Net Profit', formatAmountForPdf(data.net_profit)],
+            ['Closing Balance', formatAmountForPdf(data.closing_balance)]
           ]
         }
       ];
@@ -551,11 +669,11 @@ Closing Balance: ${formatRupee(record.closing_balance)}
         const businessIncome = (parseFloat(record.cash || 0) + parseFloat(record.gpay || 0) + parseFloat(record.debit_card || 0) + parseFloat(record.credit_card || 0));
         const rowData = [
           formatDate(record.business_date),
-          formatRupee(record.opening_balance),
-          formatRupee(businessIncome),
-          formatRupee(record.total_expenses),
-          formatRupee(record.net_profit),
-          formatRupee(record.closing_balance)
+          formatAmountForPdf(record.opening_balance),
+          formatAmountForPdf(businessIncome),
+          formatAmountForPdf(record.total_expenses),
+          formatAmountForPdf(record.net_profit),
+          formatAmountForPdf(record.closing_balance)
         ];
         let xPos = tableX;
         rowData.forEach((text, i) => {
@@ -595,20 +713,20 @@ Closing Balance: ${formatRupee(record.closing_balance)}
   const totals = calculateTotals();
 
   return (
-    <div className="max-w-7xl mx-auto">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6">
       {/* Header */}
-      <div className="mb-8">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+      <div className="mb-6 sm:mb-8">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4 sm:mb-6">
           <div>
-            <h1 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-[#0f2b57] to-[#4361ee] bg-clip-text text-transparent mb-2">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold bg-gradient-to-r from-[#0f2b57] to-[#4361ee] bg-clip-text text-transparent mb-2">
               Daily Business Tracker
             </h1>
-            <p className="text-[#7b8aa3] text-sm md:text-base">Track your daily income and expenses with advanced analytics</p>
+            <p className="text-[#7b8aa3] text-xs sm:text-sm md:text-base">Track your daily income and expenses with advanced analytics</p>
           </div>
-          {!showForm && (
+          {!showForm && hasPermission('daily_business', 'create') && (
             <button
               onClick={() => setShowForm(true)}
-              className="px-6 py-3 bg-gradient-to-r from-[#6a11cb] to-[#2575fc] text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all hover:-translate-y-0.5 flex items-center gap-2"
+              className="px-6 py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex items-center gap-2 btn-hover-lift"
             >
               <i className="fas fa-plus"></i> Create New Entry
             </button>
@@ -616,10 +734,10 @@ Closing Balance: ${formatRupee(record.closing_balance)}
         </div>
 
         {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
-          <div className="bg-white rounded-2xl p-5 shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-            <h3 className="text-sm font-semibold text-[#7b8aa3] mb-2">Total Income</h3>
-            <div className="text-2xl font-bold text-[#1b8a50]">{formatRupee(summary.totalIncome)}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 md:gap-6 mb-6 sm:mb-8">
+          <div className="bg-white rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
+            <h3 className="text-xs sm:text-sm font-semibold text-[#7b8aa3] mb-2">Total Income</h3>
+            <div className="text-xl sm:text-2xl font-bold text-[#1b8a50]">{formatRupee(summary.totalIncome)}</div>
             <div className="text-xs text-[#7b8aa3] mt-2">All income sources combined</div>
           </div>
           <div className="bg-white rounded-2xl p-5 shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
@@ -641,10 +759,10 @@ Closing Balance: ${formatRupee(record.closing_balance)}
       </div>
 
       {/* Business Form */}
-      {showForm && (
-        <div className="bg-white rounded-2xl p-6 md:p-8 shadow-lg mb-8">
-          <div className="flex justify-between items-center mb-6">
-            <h4 className="text-xl font-semibold text-[#0f2b57]">
+      {showForm && (hasPermission('daily_business', 'create') || hasPermission('daily_business', 'edit')) && (
+        <div className="bg-white rounded-xl sm:rounded-2xl p-4 sm:p-6 md:p-8 shadow-lg mb-6 sm:mb-8">
+          <div className="flex justify-between items-center mb-4 sm:mb-6">
+            <h4 className="text-lg sm:text-xl font-semibold text-[#0f2b57]">
               {editingRecord ? 'Edit Daily Business Entry' : 'Daily Business Entry'}
             </h4>
             <button
@@ -687,8 +805,23 @@ Closing Balance: ${formatRupee(record.closing_balance)}
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        className="w-full px-4 py-3 rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-2 focus:ring-[#4361ee]"
+                        readOnly={openingBalanceMeta.autoApplied}
+                        className={`w-full px-4 py-3 rounded-xl border border-[#e6e9ef] ${openingBalanceMeta.autoApplied ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-2 focus:ring-[#4361ee]`}
                       />
+                      {openingBalanceMeta.loading && (
+                        <p className="text-xs text-[#7b8aa3] mt-1">Fetching opening balance...</p>
+                      )}
+                      {!openingBalanceMeta.loading && openingBalanceMeta.autoApplied && openingBalanceMeta.sourceDate && (
+                        <p className="text-xs text-[#10b981] mt-1">
+                          Auto-filled using closing balance from {formatDate(openingBalanceMeta.sourceDate)}
+                        </p>
+                      )}
+                      {!openingBalanceMeta.loading && !openingBalanceMeta.autoApplied && !openingBalanceMeta.error && (
+                        <p className="text-xs text-[#7b8aa3] mt-1">Enter opening balance for the first record.</p>
+                      )}
+                      {openingBalanceMeta.error && (
+                        <p className="text-xs text-red-500 mt-1">{openingBalanceMeta.error}</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
@@ -871,16 +1004,18 @@ Closing Balance: ${formatRupee(record.closing_balance)}
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 py-4 bg-gradient-to-r from-[#64748b] to-[#94a3b8] text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all"
+                  className="flex-1 py-4 bg-gradient-to-r from-gray-500 to-gray-600 text-gray-100 font-bold rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 btn-hover-lift"
                 >
                   <i className="fas fa-times mr-2"></i> Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-4 bg-gradient-to-r from-[#6a11cb] to-[#2575fc] text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all"
-                >
-                  <i className="fas fa-check mr-2"></i> {editingRecord ? 'Update Daily Business' : 'Submit Daily Business'}
-                </button>
+                {(editingRecord ? hasPermission('daily_business', 'edit') : hasPermission('daily_business', 'create')) && (
+                  <button
+                    type="submit"
+                    className="flex-1 py-4 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 btn-hover-lift"
+                  >
+                    <i className="fas fa-check mr-2"></i> {editingRecord ? 'Update Daily Business' : 'Submit Daily Business'}
+                  </button>
+                )}
               </div>
             </div>
           </form>
@@ -888,8 +1023,8 @@ Closing Balance: ${formatRupee(record.closing_balance)}
       )}
 
       {/* Filters */}
-      <div className="bg-white rounded-2xl p-6 shadow-lg mb-8">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+      <div className="bg-white rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-lg mb-6 sm:mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 mb-4">
           <div>
             <label className="block text-sm font-semibold text-[#7b8aa3] mb-2">Start Date</label>
             <input
@@ -922,13 +1057,13 @@ Closing Balance: ${formatRupee(record.closing_balance)}
         <div className="flex gap-4">
           <button
             onClick={() => { setStartDate(''); setEndDate(''); setSearchTerm(''); }}
-            className="px-6 py-3 bg-gradient-to-r from-[#64748b] to-[#94a3b8] text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center gap-2"
+            className="px-6 py-3 bg-gradient-to-r from-gray-500 to-gray-600 text-gray-100 font-bold rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
           >
             <i className="fas fa-filter"></i> Clear Filters
           </button>
           <button
             onClick={handleExportAll}
-            className="px-6 py-3 bg-gradient-to-r from-[#6a11cb] to-[#2575fc] text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center gap-2"
+            className="px-6 py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white font-bold rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
           >
             <i className="fas fa-download"></i> Export All as PDF
           </button>
@@ -936,70 +1071,104 @@ Closing Balance: ${formatRupee(record.closing_balance)}
       </div>
 
       {/* Records Table */}
-      <div className="bg-white rounded-2xl p-6 shadow-lg">
-        <h4 className="text-xl font-semibold text-[#0f2b57] mb-6">Daily Business Records</h4>
+      <div className="bg-white rounded-xl sm:rounded-2xl p-4 sm:p-6 shadow-lg overflow-x-auto">
+        <h4 className="text-lg sm:text-xl font-semibold text-[#0f2b57] mb-4 sm:mb-6">Daily Business Records</h4>
         {loading ? (
           <div className="text-center py-12">
             <i className="fas fa-spinner fa-spin text-4xl text-[#4361ee]"></i>
             <p className="mt-4 text-[#7b8aa3]">Loading records...</p>
           </div>
         ) : filteredRecords.length === 0 ? (
-          <div className="text-center py-12 text-[#94a3b8] italic">
-            No records found. Click "Create New Entry" to add your first record.
+          <div className="text-center py-12">
+            {rateLimited ? (
+              <div className="bg-yellow-50 border-2 border-yellow-400 rounded-xl p-6 max-w-md mx-auto">
+                <i className="fas fa-exclamation-triangle text-yellow-600 text-4xl mb-4"></i>
+                <h3 className="text-lg font-bold text-yellow-800 mb-2">Rate Limit Exceeded</h3>
+                <p className="text-yellow-700 mb-4">
+                  Too many requests. Please wait a few minutes before refreshing the page.
+                </p>
+                <button
+                  onClick={() => {
+                    setRateLimited(false);
+                    loadRecords();
+                  }}
+                  className="px-4 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition-colors"
+                  disabled={loadingRef.current}
+                >
+                  <i className="fas fa-redo mr-2"></i>Retry After Waiting
+                </button>
+              </div>
+            ) : (
+              <div className="text-[#94a3b8] italic">
+                No records found. Click "Create New Entry" to add your first record.
+              </div>
+            )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
+          <div className="overflow-x-auto -mx-4 sm:mx-0">
+            <table className="w-full min-w-[800px]">
               <thead>
                 <tr className="bg-[#f8fafc]">
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">S.No</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Date</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Opening Balance</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Business Income</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Expenses</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Net Profit</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Closing Balance</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-[#64748b]">Action</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b]">S.No</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b]">Date</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b] hidden sm:table-cell">Opening Balance</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b]">Business Income</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b]">Expenses</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b] hidden md:table-cell">Net Profit</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b] hidden lg:table-cell">Closing Balance</th>
+                  <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-[#64748b]">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRecords.map((record, index) => {
                   const businessIncome = (parseFloat(record.cash || 0) + parseFloat(record.gpay || 0) + parseFloat(record.debit_card || 0) + parseFloat(record.credit_card || 0));
                   return (
-                    <tr key={record.id} className="border-b border-[#e6e9ef] hover:bg-gray-50">
-                      <td className="px-4 py-3 text-sm">{index + 1}</td>
-                      <td className="px-4 py-3 text-sm">{formatDate(record.business_date)}</td>
-                      <td className="px-4 py-3 text-sm">{formatRupee(record.opening_balance)}</td>
-                      <td className="px-4 py-3 text-sm">{formatRupee(businessIncome)}</td>
-                      <td className="px-4 py-3 text-sm">{formatRupee(record.total_expenses)}</td>
-                      <td className="px-4 py-3 text-sm">{formatRupee(record.net_profit)}</td>
-                      <td className="px-4 py-3 text-sm">{formatRupee(record.closing_balance)}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            onClick={() => handleView(record)}
-                            className="px-3 py-1.5 bg-blue-500 text-white text-xs rounded-lg hover:bg-blue-600 transition-colors flex items-center gap-1"
-                          >
-                            <i className="fas fa-eye"></i> View
-                          </button>
-                          <button
-                            onClick={() => handleEdit(record)}
-                            className="px-3 py-1.5 bg-green-500 text-white text-xs rounded-lg hover:bg-green-600 transition-colors flex items-center gap-1"
-                          >
-                            <i className="fas fa-edit"></i> Edit
-                          </button>
-                          <button
-                            onClick={() => handleDelete(record.id)}
-                            className="px-3 py-1.5 bg-red-500 text-white text-xs rounded-lg hover:bg-red-600 transition-colors flex items-center gap-1"
-                          >
-                            <i className="fas fa-trash"></i> Delete
-                          </button>
-                          <button
-                            onClick={() => handleDownloadPDF(record)}
-                            className="px-3 py-1.5 bg-purple-500 text-white text-xs rounded-lg hover:bg-purple-600 transition-colors flex items-center gap-1"
-                          >
-                            <i className="fas fa-download"></i> PDF
-                          </button>
+                    <tr key={record.id} id={`record-${record.id}`} className="border-b border-[#e6e9ef] hover:bg-gray-50">
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{index + 1}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{formatDate(record.business_date)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm hidden sm:table-cell">{formatRupee(record.opening_balance)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{formatRupee(businessIncome)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{formatRupee(record.total_expenses)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm hidden md:table-cell">{formatRupee(record.net_profit)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm hidden lg:table-cell">{formatRupee(record.closing_balance)}</td>
+                      <td className="px-2 sm:px-4 py-2 sm:py-3">
+                        <div className="flex flex-wrap gap-1 sm:gap-2">
+                          {hasPermission('daily_business', 'view') && (
+                            <button
+                              onClick={() => handleView(record)}
+                              className="px-2 sm:px-3 py-1 sm:py-1.5 bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-xs font-semibold rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              aria-label="View record"
+                            >
+                              <i className="fas fa-eye"></i> <span className="hidden sm:inline">View</span>
+                            </button>
+                          )}
+                          {hasPermission('daily_business', 'edit') && (
+                            <button
+                              onClick={() => handleEdit(record)}
+                              className="px-2 sm:px-3 py-1 sm:py-1.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white text-xs font-semibold rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              aria-label="Edit record"
+                            >
+                              <i className="fas fa-edit"></i> <span className="hidden sm:inline">Edit</span>
+                            </button>
+                          )}
+                          {hasPermission('daily_business', 'delete') && (
+                            <button
+                              onClick={() => handleDelete(record.id)}
+                              className="px-2 sm:px-3 py-1 sm:py-1.5 bg-gradient-to-r from-red-500 to-pink-500 text-white text-xs font-semibold rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              aria-label="Delete record"
+                            >
+                              <i className="fas fa-trash"></i> <span className="hidden sm:inline">Delete</span>
+                            </button>
+                          )}
+                          {hasPermission('daily_business', 'view') && (
+                            <button
+                              onClick={() => handleDownloadPDF(record)}
+                              className="px-2 sm:px-3 py-1 sm:py-1.5 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-xs font-semibold rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                              aria-label="Download PDF"
+                            >
+                              <i className="fas fa-download"></i> <span className="hidden sm:inline">PDF</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1010,6 +1179,214 @@ Closing Balance: ${formatRupee(record.closing_balance)}
           </div>
         )}
       </div>
+
+      {/* Read-Only Record View Modal */}
+      {viewingRecord && (
+        <div 
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto" 
+          onClick={closeViewModal}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              closeViewModal();
+            }
+          }}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="view-record-title"
+        >
+          <div 
+            className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl my-8 max-h-[90vh] overflow-y-auto" 
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-4 sm:mb-6">
+              <h2 id="view-record-title" className="text-xl sm:text-2xl md:text-3xl font-bold gradient-text flex items-center gap-2 sm:gap-3">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-primary to-primary-dark rounded-xl flex items-center justify-center">
+                  <i className="fas fa-clipboard-check text-white text-sm sm:text-base"></i>
+                </div>
+                Daily Business Record - Read Only
+              </h2>
+              <button
+                onClick={closeViewModal}
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 transition-all duration-300 flex items-center justify-center btn-hover-scale"
+                aria-label="Close modal"
+              >
+                <i className="fas fa-times text-sm sm:text-base"></i>
+              </button>
+            </div>
+
+            <div className="space-y-4 sm:space-y-6">
+              {/* Date */}
+              <div className="bg-gradient-to-r from-primary/10 to-accent/10 rounded-xl p-3 sm:p-4 border-2 border-primary/20">
+                <label className="block text-xs sm:text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                  <i className="fas fa-calendar-alt text-xs sm:text-sm"></i> Business Date
+                </label>
+                <div className="text-base sm:text-lg font-bold text-gray-800">
+                  {formatDate(viewingRecord.business_date)}
+                </div>
+              </div>
+
+              {/* Opening Balance */}
+              <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl p-4 border-2 border-green-200">
+                <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                  <i className="fas fa-wallet"></i> Opening Balance
+                </label>
+                <div className="text-2xl font-bold text-green-700">
+                  {formatRupee(viewingRecord.opening_balance || '0')}
+                </div>
+              </div>
+
+              {/* Business Income Section */}
+              <div className="border-l-4 border-[#1b8a50] bg-[#e9fbf1] rounded-xl p-5">
+                <h5 className="text-base font-semibold text-[#1b8a50] mb-4 flex items-center gap-2">
+                  <i className="fas fa-arrow-up"></i> Business Income
+                </h5>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-money-bill-wave"></i> Cash
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.cash || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-mobile-alt"></i> GPay
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.gpay || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-credit-card"></i> Debit Card
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.debit_card || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-credit-card"></i> Credit Card
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.credit_card || '0')}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 bg-gradient-to-b from-[#e9fbf1] to-[#dff7ea] border border-[#1b8a50]/10 rounded-xl p-4">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
+                    <span className="text-lg font-bold text-[#1b8a50]">
+                      {formatRupee((parseFloat(viewingRecord.cash || 0) + parseFloat(viewingRecord.gpay || 0) + parseFloat(viewingRecord.debit_card || 0) + parseFloat(viewingRecord.credit_card || 0)))}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Expenses Section */}
+              <div className="border-l-4 border-[#ef4444] bg-[#fef2f2] rounded-xl p-5">
+                <h5 className="text-base font-semibold text-[#ef4444] mb-4 flex items-center gap-2">
+                  <i className="fas fa-arrow-down"></i> Business Expenses
+                </h5>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-user-tie"></i> Excise Person
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.excise_person || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-user-shield"></i> Police Person
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.police_person || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-utensils"></i> Food
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.food || '0')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-money-check-alt"></i> Salary Payment
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.salary_payment || '0')}
+                    </div>
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-receipt"></i> Other Expenses
+                    </label>
+                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
+                      {formatRupee(viewingRecord.other_expenses || '0')}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 bg-gradient-to-b from-[#fee2e2] to-[#fecaca] border border-[#ef4444]/10 rounded-xl p-4">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm font-semibold text-[#ef4444]">Total Expenses</span>
+                    <span className="text-lg font-bold text-[#ef4444]">
+                      {formatRupee(viewingRecord.total_expenses || '0')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Summary Section */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border-2 border-blue-200">
+                  <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <i className="fas fa-chart-line"></i> Net Profit
+                  </label>
+                  <div className="text-2xl font-bold text-blue-700">
+                    {formatRupee(viewingRecord.net_profit || '0')}
+                  </div>
+                </div>
+                <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-xl p-5 border-2 border-purple-200">
+                  <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <i className="fas fa-wallet"></i> Closing Balance
+                  </label>
+                  <div className="text-2xl font-bold text-purple-700">
+                    {formatRupee(viewingRecord.closing_balance || '0')}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row justify-end gap-3 sm:gap-4 mt-6 sm:mt-8">
+              <button
+                onClick={closeViewModal}
+                className="w-full sm:w-auto px-4 sm:px-6 py-2.5 sm:py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition-all duration-300"
+                aria-label="Close modal"
+              >
+                Close
+              </button>
+              {hasPermission('daily_business', 'view') && (
+                <button
+                  onClick={() => {
+                    handleDownloadPDF(viewingRecord);
+                  }}
+                  className="w-full sm:w-auto px-4 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-purple-500 to-indigo-500 text-white rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift"
+                  aria-label="Download PDF"
+                >
+                  <i className="fas fa-download"></i>
+                  Download PDF
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

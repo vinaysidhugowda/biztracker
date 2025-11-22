@@ -36,8 +36,8 @@ biztracker/
 ### Prerequisites
 
 - Docker and Docker Compose
-- Node.js 18+ (for local development)
-- PostgreSQL 14+ (for local development)
+- Node.js 20+ (for local development)
+- PostgreSQL 16+ (for local development)
 - Redis 7+ (for local development)
 
 ### Local Development with Docker
@@ -90,6 +90,46 @@ biztracker/
 ## API Documentation
 
 API endpoints are available at `/api` when the backend is running.
+
+## Production Build
+
+The application has been optimized for production:
+
+- **Frontend**: Production build available in `frontend/build/`
+- **Backend**: Optimized with security middleware (Helmet, CORS, Rate Limiting)
+- **Database**: All migrations consolidated in `database/init.sql`
+- **Code Quality**: Removed unused code, optimized imports, centralized constants
+
+### Building for Production
+
+1. **Frontend Build**:
+   ```bash
+   cd frontend
+   npm run build
+   ```
+   The optimized production build will be in `frontend/build/`
+
+2. **Backend**:
+   ```bash
+   cd backend
+   npm start
+   ```
+
+3. **Database Migration**:
+   ```bash
+   cd backend
+   npm run migrate
+   ```
+
+### Optimizations Applied
+
+- ✅ Removed unused database migration scripts
+- ✅ Centralized API URL configuration
+- ✅ Optimized React components and imports
+- ✅ Cleaned up debug logging (kept error logging)
+- ✅ Mobile-responsive design verified
+- ✅ Database schema optimized
+- ✅ Production build successfully generated
 
 ## License
 

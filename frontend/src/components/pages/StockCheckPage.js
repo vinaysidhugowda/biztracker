@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { useAuth } from '../../context/AuthContext';
 import AddBrandModal from '../AddBrandModal';
+import { API_URL } from '../../utils/constants';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -8,13 +10,18 @@ if (typeof window !== 'undefined') {
   html2pdf = require('html2pdf.js');
 }
 
-const StockCheckPage = () => {
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
+  const { hasPermission } = useAuth();
 
   // View state: 'list' or 'form'
   const [view, setView] = useState('list');
   const [isViewMode, setIsViewMode] = useState(false);
   const [currentRecordId, setCurrentRecordId] = useState(null);
+  const [checkDate, setCheckDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [missingCategoryIds, setMissingCategoryIds] = useState([]);
+  const [previousRecordDate, setPreviousRecordDate] = useState(null);
 
   // Categories and records
   const [categories, setCategories] = useState([]);
@@ -34,10 +41,43 @@ const StockCheckPage = () => {
 
   useEffect(() => {
     fetchCategories();
+  }, []);
+
+  useEffect(() => {
     if (view === 'list') {
       loadRecords();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
+
+  // Handle navigation parameters from dashboard
+  useEffect(() => {
+    if (navigationParams && view === 'list') {
+      if (navigationParams.filterDate) {
+        setCheckDate(navigationParams.filterDate);
+      }
+      if (navigationParams.recordId) {
+        // Find and highlight the record
+        setTimeout(() => {
+          const recordElement = document.getElementById(`record-${navigationParams.recordId}`);
+          if (recordElement) {
+            recordElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            recordElement.classList.add('ring-2', 'ring-primary', 'ring-offset-2');
+            setTimeout(() => {
+              recordElement.classList.remove('ring-2', 'ring-primary', 'ring-offset-2');
+            }, 3000);
+          }
+          // Clear navigation params after processing
+          if (onNavigationComplete) {
+            setTimeout(() => onNavigationComplete(), 1000);
+          }
+        }, 500);
+      } else if (onNavigationComplete) {
+        // Clear params even if no recordId
+        setTimeout(() => onNavigationComplete(), 500);
+      }
+    }
+  }, [navigationParams, view, onNavigationComplete]);
 
   useEffect(() => {
     if (view === 'form' && categories.length > 0 && !activeCategory) {
@@ -48,6 +88,19 @@ const StockCheckPage = () => {
       }
     }
   }, [view, categories]);
+
+  useEffect(() => {
+    if (view === 'form' && !isViewMode && !currentRecordId && categories.length > 0) {
+      loadStockTemplate(checkDate);
+    }
+  }, [view, isViewMode, currentRecordId, checkDate, categories]);
+
+  // Notify parent when entering/exiting entry mode
+  useEffect(() => {
+    if (onViewChange) {
+      onViewChange(view === 'form');
+    }
+  }, [view, onViewChange]);
 
   const fetchCategories = async () => {
     try {
@@ -80,6 +133,114 @@ const StockCheckPage = () => {
     }
   };
 
+  // Normalize stock data to ensure consistent field names and calculations
+  const normalizeStockData = (stockData) => {
+    if (!stockData || typeof stockData !== 'object') {
+      return {};
+    }
+
+    const normalized = {};
+
+    const toInt = (value) => {
+      if (value === null || value === undefined || value === '') return 0;
+      const intVal = typeof value === 'number' ? value : parseInt(value, 10);
+      return Number.isNaN(intVal) ? 0 : intVal;
+    };
+
+    const toNumber = (value) => {
+      if (value === null || value === undefined || value === '') return 0;
+      const numVal = typeof value === 'number' ? value : parseFloat(value);
+      return Number.isNaN(numVal) ? 0 : parseFloat(numVal.toFixed(2));
+    };
+
+    Object.keys(stockData).forEach(categoryName => {
+      const brands = Array.isArray(stockData[categoryName]) ? stockData[categoryName] : [];
+      normalized[categoryName] = brands.map(brand => {
+        // Only use 0 if the value is explicitly 0, otherwise use empty string for display
+        const openingBalanceVal = brand.openingBalance ?? brand.opening_balance ?? brand.ob;
+        const openingBalance = openingBalanceVal === 0 ? 0 : (openingBalanceVal || '');
+        
+        const purchaseVal = brand.purchase ?? brand.receipt;
+        const purchase = purchaseVal === 0 ? 0 : (purchaseVal || '');
+        
+        const salesVal = brand.sales;
+        const sales = salesVal === 0 ? 0 : (salesVal || '');
+        
+        // Calculate totals using numeric values (treat empty as 0 for calculation)
+        const openingNum = openingBalance === '' ? 0 : (typeof openingBalance === 'number' ? openingBalance : parseInt(openingBalance, 10) || 0);
+        const purchaseNum = purchase === '' ? 0 : (typeof purchase === 'number' ? purchase : parseInt(purchase, 10) || 0);
+        const salesNum = sales === '' ? 0 : (typeof sales === 'number' ? sales : parseInt(sales, 10) || 0);
+        const total = openingNum + purchaseNum;
+        const closingBalance = Math.max(0, total - salesNum);
+
+        const invoicePriceVal = brand.invoicePrice ?? brand.invoice_price;
+        const invoicePrice = invoicePriceVal === 0 ? 0 : (invoicePriceVal || '');
+        
+        const mrpPriceVal = brand.mrpPrice ?? brand.mrp_price;
+        const mrpPrice = mrpPriceVal === 0 ? 0 : (mrpPriceVal || '');
+        
+        const sellingPriceVal = brand.sellingPrice ?? brand.selling_price;
+        const sellingPrice = sellingPriceVal === 0 ? 0 : (sellingPriceVal || '');
+
+        return {
+          id: brand.brandId ?? brand.brand_id ?? brand.id ?? null,
+          brandId: brand.brandId ?? brand.brand_id ?? brand.id ?? null,
+          categoryId: brand.categoryId ?? brand.category_id ?? null,
+          name: brand.name || '',
+          size: brand.size || '750ml',
+          openingBalance,
+          purchase,
+          total,
+          sales,
+          closingBalance,
+          invoicePrice,
+          mrpPrice,
+          sellingPrice
+        };
+      });
+    });
+
+    return normalized;
+  };
+
+  const loadStockTemplate = async (targetDate) => {
+    if (!targetDate) return;
+
+    try {
+      setTemplateLoading(true);
+      const token = localStorage.getItem('token');
+      const response = await axios.get(`${API_URL}/stock/check-template`, {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { checkDate: targetDate }
+      });
+
+      const data = response.data || {};
+      const normalizedStockData = normalizeStockData(data.stockData || {});
+      const nextState = {};
+      const categoryNames = categories.length > 0
+        ? categories.map(cat => cat.name)
+        : Object.keys(normalizedStockData);
+
+      categoryNames.forEach(name => {
+        nextState[name] = normalizedStockData[name] || [];
+      });
+
+      setCurrentStockState(nextState);
+      setNeedsSetup(Boolean(data.needsSetup));
+      setMissingCategoryIds(data.missingCategoryIds || []);
+      setPreviousRecordDate(data.previousRecordDate || null);
+    } catch (error) {
+      console.error('Error loading stock template:', error);
+      initializeStockState();
+      setMissingCategoryIds([]);
+      setNeedsSetup(false);
+      setPreviousRecordDate(null);
+      alert('Failed to load stock template. Please add brands manually.');
+    } finally {
+      setTemplateLoading(false);
+    }
+  };
+
   const initializeStockState = () => {
     const state = {};
     categories.forEach(cat => {
@@ -88,10 +249,24 @@ const StockCheckPage = () => {
     setCurrentStockState(state);
   };
 
+  const persistCategoryPreferences = async (categoryId, brandIds) => {
+    const token = localStorage.getItem('token');
+    await axios.put(
+      `${API_URL}/stock/brand-preferences/${categoryId}`,
+      { brandIds },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+  };
+
   const createNewStockCheck = () => {
+    const today = new Date().toISOString().split('T')[0];
+    setCheckDate(today);
     initializeStockState();
     setIsViewMode(false);
     setCurrentRecordId(null);
+    setNeedsSetup(false);
+    setMissingCategoryIds([]);
+    setPreviousRecordDate(null);
     setView('form');
     if (categories.length > 0) {
       const firstCategory = categories.find(c => categoryOrder.includes(c.name));
@@ -144,6 +319,11 @@ const StockCheckPage = () => {
       setCurrentStockState(normalizedStockData);
       setIsViewMode(true);
       setCurrentRecordId(id);
+      const recordDate = record.check_date || new Date().toISOString().split('T')[0];
+      setCheckDate(recordDate);
+      setNeedsSetup(false);
+      setMissingCategoryIds([]);
+      setPreviousRecordDate(recordDate);
       setView('form');
       
       // Set first category with data as active
@@ -197,12 +377,12 @@ const StockCheckPage = () => {
       setCurrentStockState(normalizedStockData);
       setIsViewMode(false);
       setCurrentRecordId(id);
+      const recordDate = record.check_date || new Date().toISOString().split('T')[0];
+      setCheckDate(recordDate);
+      setNeedsSetup(false);
+      setMissingCategoryIds([]);
+      setPreviousRecordDate(recordDate);
       setView('form');
-      
-      // Delete the record (will be recreated on save)
-      await axios.delete(`${API_URL}/stock/check-records/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
       
       // Set first category with data as active
       const firstCategoryWithData = categories.find(cat => 
@@ -237,6 +417,21 @@ const StockCheckPage = () => {
   };
 
   const saveStockCheck = async () => {
+    if (!checkDate) {
+      alert('Please select a stock check date.');
+      return;
+    }
+
+    const incompleteCategories = categories.filter(cat => {
+      const brands = currentStockState[cat.name] || [];
+      return brands.length === 0;
+    });
+
+    if (incompleteCategories.length > 0) {
+      alert(`Please add at least one brand to every category. Missing: ${incompleteCategories.map(cat => cat.name).join(', ')}`);
+      return;
+    }
+
     // Check if there's any data to save
     const hasData = Object.keys(currentStockState).some(categoryName => {
       const brands = currentStockState[categoryName] || [];
@@ -248,21 +443,6 @@ const StockCheckPage = () => {
       return;
     }
 
-    // Calculate totals
-    let totalCategories = 0;
-    let totalBottles = 0;
-    
-    Object.keys(currentStockState).forEach(categoryName => {
-      const categoryBottles = (currentStockState[categoryName] || []).reduce(
-        (sum, brand) => sum + (brand.count || 0), 
-        0
-      );
-      if (categoryBottles > 0) {
-        totalCategories++;
-        totalBottles += categoryBottles;
-      }
-    });
-
     try {
       const token = localStorage.getItem('token');
       if (!token) {
@@ -271,65 +451,84 @@ const StockCheckPage = () => {
       }
 
       const stockData = {};
-      
-      // Convert current stock state to format expected by backend
       Object.keys(currentStockState).forEach(categoryName => {
-        const brands = (currentStockState[categoryName] || []).filter(brand => brand.name && brand.name.trim());
+        const category = categories.find(cat => cat.name === categoryName);
+        const brands = (currentStockState[categoryName] || []).filter(
+          brand => brand.name && brand.name.trim()
+        );
         if (brands.length > 0) {
           stockData[categoryName] = brands.map(brand => {
-            // Ensure proper number conversion - handle empty strings, null, undefined
-            const ob = brand.ob !== undefined && brand.ob !== null && brand.ob !== '' 
-              ? parseInt(brand.ob) 
-              : 0;
-            const count = brand.count !== undefined && brand.count !== null && brand.count !== '' 
-              ? parseInt(brand.count) 
-              : 0;
-            const invoicePrice = brand.invoicePrice !== undefined && brand.invoicePrice !== null && brand.invoicePrice !== '' 
-              ? parseFloat(brand.invoicePrice) 
-              : 0;
-            const mrpPrice = brand.mrpPrice !== undefined && brand.mrpPrice !== null && brand.mrpPrice !== '' 
-              ? parseFloat(brand.mrpPrice) 
-              : 0;
-            const sellingPrice = brand.sellingPrice !== undefined && brand.sellingPrice !== null && brand.sellingPrice !== '' 
-              ? parseFloat(brand.sellingPrice) 
-              : 0;
-            
+            // Handle empty values - convert to 0 for storage but preserve empty for display
+            const opening = brand.openingBalance === '' || brand.openingBalance === null || brand.openingBalance === undefined
+              ? 0
+              : (typeof brand.openingBalance === 'number' ? brand.openingBalance : parseInt(brand.openingBalance, 10) || 0);
+            const purchase = brand.purchase === '' || brand.purchase === null || brand.purchase === undefined
+              ? 0
+              : (typeof brand.purchase === 'number' ? brand.purchase : parseInt(brand.purchase, 10) || 0);
+            const sales = brand.sales === '' || brand.sales === null || brand.sales === undefined
+              ? 0
+              : (typeof brand.sales === 'number' ? brand.sales : parseInt(brand.sales, 10) || 0);
+            const total = opening + purchase;
+            const closing = Math.max(0, total - sales);
+
+            const invoicePrice = brand.invoicePrice === '' || brand.invoicePrice === null || brand.invoicePrice === undefined
+              ? 0
+              : (typeof brand.invoicePrice === 'number'
+                ? brand.invoicePrice
+                : parseFloat(brand.invoicePrice) || 0);
+            const mrpPrice = brand.mrpPrice === '' || brand.mrpPrice === null || brand.mrpPrice === undefined
+              ? 0
+              : (typeof brand.mrpPrice === 'number'
+                ? brand.mrpPrice
+                : parseFloat(brand.mrpPrice) || 0);
+            const sellingPrice = brand.sellingPrice === '' || brand.sellingPrice === null || brand.sellingPrice === undefined
+              ? 0
+              : (typeof brand.sellingPrice === 'number'
+                ? brand.sellingPrice
+                : parseFloat(brand.sellingPrice) || 0);
+
             return {
+              brandId: brand.brandId || brand.id || null,
+              categoryId: brand.categoryId || category?.id || null,
               name: brand.name.trim(),
               size: brand.size || '750ml',
-              ob: isNaN(ob) ? 0 : ob,
-              count: isNaN(count) ? 0 : count,
-              invoicePrice: isNaN(invoicePrice) ? 0 : invoicePrice,
-              mrpPrice: isNaN(mrpPrice) ? 0 : mrpPrice,
-              sellingPrice: isNaN(sellingPrice) ? 0 : sellingPrice
+              openingBalance: opening,
+              purchase,
+              total,
+              sales,
+              closingBalance: closing,
+              invoicePrice: parseFloat(invoicePrice.toFixed(2)),
+              mrpPrice: parseFloat(mrpPrice.toFixed(2)),
+              sellingPrice: parseFloat(sellingPrice.toFixed(2))
             };
           });
         }
       });
 
-      // Ensure stock_data is not empty
       if (Object.keys(stockData).length === 0) {
         alert('Please add at least one brand with a name before saving.');
         return;
       }
 
       const payload = {
-        check_date: new Date().toISOString().split('T')[0],
+        check_date: checkDate,
         stock_data: stockData,
-        total_categories: totalCategories,
-        total_bottles: totalBottles,
         status: 'Completed'
       };
 
-      console.log('Saving stock check with payload:', payload);
+      const endpoint = currentRecordId
+        ? `${API_URL}/stock/check-records/${currentRecordId}`
+        : `${API_URL}/stock/check-records`;
 
-      await axios.post(
-        `${API_URL}/stock/check-records`,
+      const method = currentRecordId ? 'put' : 'post';
+
+      await axios[method](
+        endpoint,
         payload,
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      alert('Stock check saved successfully!');
+      alert(currentRecordId ? 'Stock check updated successfully!' : 'Stock check saved successfully!');
       showRecordsList();
     } catch (error) {
       console.error('Error saving stock check:', error);
@@ -364,48 +563,129 @@ const StockCheckPage = () => {
     }
   };
 
-  const handleBrandsAdded = (selectedBrands) => {
-    if (!activeCategory) return;
-    
+  const handleBrandsAdded = async (selectedBrands) => {
+    if (!activeCategory || selectedBrands.length === 0) return;
+
     const category = categories.find(c => c.id === activeCategory);
     if (!category) return;
 
     const currentBrands = currentStockState[category.name] || [];
-    const newBrands = selectedBrands.map(brand => ({
-      id: brand.id,
-      name: brand.name,
-      size: brand.size || '750ml',
-      ob: brand.ob || 0,
-      count: 0,
-      invoicePrice: brand.invoice_price || 0,
-      mrpPrice: brand.mrp_price || 0,
-      sellingPrice: brand.selling_price || 0
-    }));
+    const updatedBrandEntries = [
+      ...currentBrands,
+      ...selectedBrands.map(brand => {
+        const openingBalance = brand.ob || 0;
+        return {
+          id: brand.id,
+          brandId: brand.id,
+          categoryId: category.id,
+          name: brand.name,
+          size: brand.size || '750ml',
+          openingBalance: openingBalance || '',
+          purchase: '',
+          total: openingBalance,
+          sales: '',
+          closingBalance: openingBalance,
+          invoicePrice: brand.invoice_price || '',
+          mrpPrice: brand.mrp_price || '',
+          sellingPrice: brand.selling_price || ''
+        };
+      })
+    ];
 
-    setCurrentStockState(prev => ({
-      ...prev,
-      [category.name]: [...currentBrands, ...newBrands]
-    }));
+    const brandIds = updatedBrandEntries
+      .map(brand => brand.brandId || brand.id)
+      .filter(Boolean);
+
+    try {
+      await persistCategoryPreferences(category.id, brandIds);
+      setCurrentStockState(prev => ({
+        ...prev,
+        [category.name]: updatedBrandEntries
+      }));
+      setMissingCategoryIds(prev => {
+        const updated = prev.filter(id => id !== category.id);
+        setNeedsSetup(updated.length > 0);
+        return updated;
+      });
+    } catch (error) {
+      console.error('Error updating brand preferences:', error);
+      alert('Failed to save brand preferences. Please try again.');
+    }
   };
 
-  const removeBrand = (categoryName, index) => {
-    setCurrentStockState(prev => {
-      const categoryBrands = [...(prev[categoryName] || [])];
-      categoryBrands.splice(index, 1);
-      return {
+  const removeBrand = async (categoryName, index) => {
+    const category = categories.find(c => c.name === categoryName);
+    if (!category) return;
+
+    const categoryBrands = [...(currentStockState[categoryName] || [])];
+    categoryBrands.splice(index, 1);
+
+    const brandIds = categoryBrands
+      .map(brand => brand.brandId || brand.id)
+      .filter(Boolean);
+
+    try {
+      await persistCategoryPreferences(category.id, brandIds);
+      setCurrentStockState(prev => ({
         ...prev,
         [categoryName]: categoryBrands
-      };
-    });
+      }));
+      setMissingCategoryIds(prev => {
+        let updated = prev;
+        if (categoryBrands.length === 0) {
+          updated = prev.includes(category.id) ? prev : [...prev, category.id];
+        } else {
+          updated = prev.filter(id => id !== category.id);
+        }
+        setNeedsSetup(updated.length > 0);
+        return updated;
+      });
+    } catch (error) {
+      console.error('Error removing brand preference:', error);
+      alert('Failed to update brand preferences. Please try again.');
+    }
   };
 
   const updateBrandField = (categoryName, index, field, value) => {
     setCurrentStockState(prev => {
       const categoryBrands = [...(prev[categoryName] || [])];
-      categoryBrands[index] = {
-        ...categoryBrands[index],
-        [field]: value
-      };
+      const brand = { ...(categoryBrands[index] || {}) };
+
+      // Handle empty values - store as empty string for display, but use 0 for calculations
+      if (value === '' || value === null || value === undefined) {
+        if (['openingBalance', 'purchase', 'sales'].includes(field)) {
+          brand[field] = '';
+        } else if (['invoicePrice', 'mrpPrice', 'sellingPrice'].includes(field)) {
+          brand[field] = '';
+        } else {
+          brand[field] = value;
+        }
+      } else if (['openingBalance', 'purchase', 'sales'].includes(field)) {
+        const parsed = parseInt(value, 10);
+        brand[field] = Number.isNaN(parsed) ? '' : parsed;
+      } else if (['invoicePrice', 'mrpPrice', 'sellingPrice'].includes(field)) {
+        const parsed = parseFloat(value);
+        brand[field] = Number.isNaN(parsed) ? '' : parseFloat(parsed.toFixed(2));
+      } else {
+        brand[field] = value;
+      }
+
+      // Calculate totals using 0 for empty values
+      const opening = brand.openingBalance === '' || brand.openingBalance === null || brand.openingBalance === undefined 
+        ? 0 
+        : (typeof brand.openingBalance === 'number' ? brand.openingBalance : parseInt(brand.openingBalance, 10) || 0);
+      const purchase = brand.purchase === '' || brand.purchase === null || brand.purchase === undefined 
+        ? 0 
+        : (typeof brand.purchase === 'number' ? brand.purchase : parseInt(brand.purchase, 10) || 0);
+      const sales = brand.sales === '' || brand.sales === null || brand.sales === undefined 
+        ? 0 
+        : (typeof brand.sales === 'number' ? brand.sales : parseInt(brand.sales, 10) || 0);
+      
+      brand.total = opening + purchase;
+      brand.closingBalance = Math.max(0, brand.total - sales);
+
+      categoryBrands[index] = brand;
+
       return {
         ...prev,
         [categoryName]: categoryBrands
@@ -413,55 +693,93 @@ const StockCheckPage = () => {
     });
   };
 
-  // Normalize stock data to ensure consistent field names (camelCase) and proper number conversion
-  const normalizeStockData = (stockData) => {
-    if (!stockData || typeof stockData !== 'object') {
-      return {};
-    }
-
-    const normalized = {};
-    Object.keys(stockData).forEach(categoryName => {
-      if (Array.isArray(stockData[categoryName])) {
-        normalized[categoryName] = stockData[categoryName].map(brand => {
-          // Helper function to safely convert to number
-          const toNumber = (value, defaultValue = 0) => {
-            if (value === undefined || value === null || value === '') {
-              return defaultValue;
-            }
-            const num = typeof value === 'number' ? value : parseFloat(value);
-            return isNaN(num) ? defaultValue : num;
-          };
-
-          // Helper function to safely convert to integer
-          const toInt = (value, defaultValue = 0) => {
-            if (value === undefined || value === null || value === '') {
-              return defaultValue;
-            }
-            const num = typeof value === 'number' ? value : parseInt(value);
-            return isNaN(num) ? defaultValue : num;
-          };
-
-          return {
-            id: brand.id || null,
-            name: brand.name || '',
-            size: brand.size || '750ml',
-            ob: toInt(brand.ob !== undefined ? brand.ob : brand.ob_value),
-            count: toInt(brand.count),
-            invoicePrice: toNumber(brand.invoicePrice !== undefined ? brand.invoicePrice : brand.invoice_price),
-            mrpPrice: toNumber(brand.mrpPrice !== undefined ? brand.mrpPrice : brand.mrp_price),
-            sellingPrice: toNumber(brand.sellingPrice !== undefined ? brand.sellingPrice : brand.selling_price)
-          };
-        });
-      } else {
-        normalized[categoryName] = stockData[categoryName];
-      }
-    });
-    return normalized;
-  };
-
   const getCategoryTotals = (categoryName) => {
     const brands = currentStockState[categoryName] || [];
-    return brands.reduce((sum, brand) => sum + (brand.count || 0), 0);
+    return brands.reduce((sum, brand) => sum + (brand.closingBalance || 0), 0);
+  };
+
+  // Excel-like input handlers
+  const handleInputFocus = (e) => {
+    if (!isViewMode) {
+      e.target.select(); // Select all text on focus for easy replacement
+      e.target.style.borderColor = '#2563eb';
+      e.target.style.boxShadow = '0 0 0 2px rgba(37, 99, 235, 0.1)';
+    }
+  };
+
+  const handleInputBlur = (e) => {
+    e.target.style.borderColor = '#d1d5db';
+    e.target.style.boxShadow = 'none';
+  };
+
+  const handleInputKeyDown = (e, categoryName, idx, field, nextField = null) => {
+    // Prevent mouse wheel from changing values
+    if (e.type === 'wheel') {
+      e.preventDefault();
+      return;
+    }
+
+    // Enter key moves to next field
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (nextField) {
+        // Find the next input in the same row
+        const inputs = e.target.closest('tr').querySelectorAll('input');
+        const currentIndex = Array.from(inputs).indexOf(e.target);
+        if (currentIndex < inputs.length - 1) {
+          inputs[currentIndex + 1].focus();
+          inputs[currentIndex + 1].select();
+        }
+      }
+    }
+    // Arrow keys for navigation
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const currentRow = e.target.closest('tr');
+      const nextRow = currentRow.nextElementSibling;
+      if (nextRow) {
+        const inputs = nextRow.querySelectorAll('input');
+        const currentIndex = Array.from(currentRow.querySelectorAll('input')).indexOf(e.target);
+        if (inputs[currentIndex]) {
+          inputs[currentIndex].focus();
+          inputs[currentIndex].select();
+        }
+      }
+    }
+    else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const currentRow = e.target.closest('tr');
+      const prevRow = currentRow.previousElementSibling;
+      if (prevRow) {
+        const inputs = prevRow.querySelectorAll('input');
+        const currentIndex = Array.from(currentRow.querySelectorAll('input')).indexOf(e.target);
+        if (inputs[currentIndex]) {
+          inputs[currentIndex].focus();
+          inputs[currentIndex].select();
+        }
+      }
+    }
+  };
+
+  const handleWheel = (e) => {
+    // Prevent mouse wheel from changing number input values
+    if (e.target.type === 'number' && document.activeElement === e.target) {
+      e.preventDefault();
+      e.target.blur();
+    }
+  };
+
+  const formatDate = (dateString) => {
+    if (!dateString) return '';
+    // Handle both date strings and Date objects
+    const date = typeof dateString === 'string' ? new Date(dateString) : dateString;
+    if (isNaN(date.getTime())) return dateString; // Return original if invalid date
+    
+    // Format as YYYY-MM-DD
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   };
 
   const getRecordCategoryTotals = (record) => {
@@ -504,15 +822,12 @@ const StockCheckPage = () => {
     const totals = {};
     categoryOrder.forEach(cat => {
       const brands = normalizedStockData[cat] || [];
+      // Sum the closing balance of all brands in this category
       totals[cat] = brands.reduce((sum, brand) => {
-        // Ensure count is a number
-        let count = 0;
-        if (brand && typeof brand === 'object') {
-          count = brand.count !== undefined && brand.count !== null 
-            ? (typeof brand.count === 'number' ? brand.count : parseInt(brand.count) || 0)
-            : 0;
-        }
-        return sum + count;
+        if (!brand || typeof brand !== 'object') return sum;
+        const value = brand.closingBalance ?? brand.closing_balance ?? 0;
+        const num = typeof value === 'number' ? value : parseInt(value, 10);
+        return sum + (Number.isNaN(num) ? 0 : num);
       }, 0);
     });
     
@@ -598,8 +913,10 @@ const StockCheckPage = () => {
         if (normalizedStockData[category] && Array.isArray(normalizedStockData[category])) {
           const brands = normalizedStockData[category].filter(brand => brand && brand.name && brand.name.trim());
           const total = brands.reduce((sum, brand) => {
-            const count = brand.count !== undefined && brand.count !== null ? brand.count : 0;
-            return sum + count;
+            const closing = brand.closingBalance !== undefined && brand.closingBalance !== null
+              ? brand.closingBalance
+              : brand.count || 0;
+            return sum + closing;
           }, 0);
           categoryTotals[category] = total;
           grandTotal += total;
@@ -633,16 +950,19 @@ const StockCheckPage = () => {
           const brands = normalizedStockData[category].filter(brand => brand && brand.name && brand.name.trim());
           
           if (brands.length > 0) {
-            const categoryBottles = brands.reduce((sum, brand) => sum + (brand.count || 0), 0);
-            content += `<h2>${category} (Total Bottles: ${categoryBottles})</h2>`;
+            const categoryBottles = brands.reduce((sum, brand) => sum + (brand.closingBalance || 0), 0);
+            content += `<h2>${category} (Closing Balance: ${categoryBottles})</h2>`;
             content += `
               <table>
                 <thead>
                   <tr>
                     <th>Brand Name</th>
                     <th>Size</th>
-                    <th>OB</th>
-                    <th>Total Bottles</th>
+                    <th>Opening</th>
+                    <th>Purchase</th>
+                    <th>Total</th>
+                    <th>Sales</th>
+                    <th>Closing</th>
                     <th>Invoice Price</th>
                     <th>MRP Price</th>
                     <th>Selling Price</th>
@@ -651,17 +971,21 @@ const StockCheckPage = () => {
                 <tbody>
             `;
             
-            let catTotalOB = 0;
-            let catTotalCount = 0;
+            let catTotalOpening = 0;
+            let catTotalPurchase = 0;
+            let catTotalAll = 0;
+            let catTotalSales = 0;
+            let catTotalClosing = 0;
             let catTotalInvoiceValue = 0;
             let catTotalMRPValue = 0;
             let catTotalSellingValue = 0;
 
             brands.forEach(brand => {
-              // Show all brands with names, regardless of count value
-              // Data is already normalized to camelCase
-              const ob = brand.ob !== undefined && brand.ob !== null ? brand.ob : 0;
-              const count = brand.count !== undefined && brand.count !== null ? brand.count : 0;
+              const opening = brand.openingBalance ?? 0;
+              const purchase = brand.purchase ?? 0;
+              const totalValue = brand.total ?? (opening + purchase);
+              const sales = brand.sales ?? 0;
+              const closing = brand.closingBalance ?? Math.max(0, totalValue - sales);
               const invoicePrice = brand.invoicePrice !== undefined && brand.invoicePrice !== null ? brand.invoicePrice : 0;
               const mrpPrice = brand.mrpPrice !== undefined && brand.mrpPrice !== null ? brand.mrpPrice : 0;
               const sellingPrice = brand.sellingPrice !== undefined && brand.sellingPrice !== null ? brand.sellingPrice : 0;
@@ -670,26 +994,35 @@ const StockCheckPage = () => {
                 <tr>
                   <td>${brand.name || ''}</td>
                   <td>${brand.size || '750ml'}</td>
-                  <td>${ob}</td>
-                  <td>${count}</td>
+                  <td>${opening}</td>
+                  <td>${purchase}</td>
+                  <td>${totalValue}</td>
+                  <td>${sales}</td>
+                  <td>${closing}</td>
                   <td>${invoicePrice.toFixed(2)}</td>
                   <td>${mrpPrice.toFixed(2)}</td>
                   <td>${sellingPrice.toFixed(2)}</td>
                 </tr>
               `;
 
-              catTotalOB += ob;
-              catTotalCount += count;
-              catTotalInvoiceValue += (invoicePrice * count);
-              catTotalMRPValue += (mrpPrice * count);
-              catTotalSellingValue += (sellingPrice * count);
+              catTotalOpening += opening;
+              catTotalPurchase += purchase;
+              catTotalAll += totalValue;
+              catTotalSales += sales;
+              catTotalClosing += closing;
+              catTotalInvoiceValue += (invoicePrice * closing);
+              catTotalMRPValue += (mrpPrice * closing);
+              catTotalSellingValue += (sellingPrice * closing);
             });
             
             content += `
                 <tr class="total-row">
                   <td colspan="2" style="text-align: right;"><strong>Category Total:</strong></td>
-                  <td><strong>${catTotalOB}</strong></td>
-                  <td><strong>${catTotalCount}</strong></td>
+                  <td><strong>${catTotalOpening}</strong></td>
+                  <td><strong>${catTotalPurchase}</strong></td>
+                  <td><strong>${catTotalAll}</strong></td>
+                  <td><strong>${catTotalSales}</strong></td>
+                  <td><strong>${catTotalClosing}</strong></td>
                   <td><strong>${catTotalInvoiceValue.toFixed(2)}</strong></td>
                   <td><strong>${catTotalMRPValue.toFixed(2)}</strong></td>
                   <td><strong>${catTotalSellingValue.toFixed(2)}</strong></td>
@@ -741,12 +1074,41 @@ const StockCheckPage = () => {
   // Records List View
   if (view === 'list') {
     return (
-      <div style={{
-        minHeight: '100vh',
-        background: 'linear-gradient(120deg, #fceabb, #f8b500)',
-        padding: '24px',
-        fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
-      }}>
+      <>
+        <style>{`
+          /* Hide number input spinners */
+          input[type="number"]::-webkit-outer-spin-button,
+          input[type="number"]::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+          }
+          input[type="number"] {
+            -moz-appearance: textfield;
+          }
+          /* Excel-like input styling */
+          .excel-input {
+            border: 1px solid #d1d5db !important;
+            border-radius: 2px !important;
+            padding: 6px 8px !important;
+            font-size: 13px !important;
+            background: #ffffff !important;
+            transition: all 0.15s ease !important;
+          }
+          .excel-input:focus {
+            border-color: #2563eb !important;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1) !important;
+            outline: none !important;
+          }
+          .excel-input:hover:not(:focus) {
+            border-color: #9ca3af !important;
+          }
+        `}</style>
+        <div style={{
+          minHeight: '100vh',
+          background: 'linear-gradient(120deg, #fceabb, #f8b500)',
+          padding: '24px',
+          fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
+        }}>
         <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
           {/* Header Card */}
           <div style={{
@@ -766,34 +1128,36 @@ const StockCheckPage = () => {
               <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#222' }}>
                 Stock Check Records
               </h2>
-              <button
-                onClick={createNewStockCheck}
-                style={{
-                  background: 'linear-gradient(90deg, #6a11cb, #2575fc)',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '10px 16px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  boxShadow: '0 8px 20px rgba(37,117,252,0.12)',
-                  transition: 'all 0.3s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.target.style.transform = 'translateY(-2px)';
-                  e.target.style.boxShadow = '0 12px 25px rgba(37,117,252,0.2)';
-                }}
-                onMouseLeave={(e) => {
-                  e.target.style.transform = 'translateY(0)';
-                  e.target.style.boxShadow = '0 8px 20px rgba(37,117,252,0.12)';
-                }}
-              >
-                <i className="fas fa-plus"></i> Create Stock Check
-              </button>
+              {hasPermission('stock_check', 'create') && (
+                <button
+                  onClick={createNewStockCheck}
+                  style={{
+                    background: 'linear-gradient(90deg, #6a11cb, #2575fc)',
+                    color: '#fff',
+                    border: 'none',
+                    padding: '10px 16px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: '14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    boxShadow: '0 8px 20px rgba(37,117,252,0.12)',
+                    transition: 'all 0.3s ease'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.target.style.transform = 'translateY(-2px)';
+                    e.target.style.boxShadow = '0 12px 25px rgba(37,117,252,0.2)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.target.style.transform = 'translateY(0)';
+                    e.target.style.boxShadow = '0 8px 20px rgba(37,117,252,0.12)';
+                  }}
+                >
+                  <i className="fas fa-plus"></i> Create Stock Check
+                </button>
+              )}
             </div>
           </div>
 
@@ -835,83 +1199,91 @@ const StockCheckPage = () => {
                     const categoryTotals = getRecordCategoryTotals(record);
                     const recordTotal = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
                     return (
-                      <tr key={record.id}>
+                      <tr key={record.id} id={`record-${record.id}`}>
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{index + 1}</td>
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{record.check_date}</td>
+                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{formatDate(record.check_date)}</td>
                         {categoryOrder.map(cat => (
                           <td key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{categoryTotals[cat]}</td>
                         ))}
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', fontWeight: 'bold' }}>{recordTotal}</td>
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                           <div style={{ display: 'flex', gap: '8px' }}>
-                            <button
-                              onClick={() => viewRecord(record.id)}
-                              style={{
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                color: 'white',
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                background: '#3b82f6',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                            >
-                              <i className="fas fa-eye"></i> View
-                            </button>
-                            <button
-                              onClick={() => editRecord(record.id)}
-                              style={{
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                color: 'white',
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                background: '#10b981',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                            >
-                              <i className="fas fa-edit"></i> Edit
-                            </button>
-                            <button
-                              onClick={() => deleteRecord(record.id)}
-                              style={{
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                color: 'white',
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                background: '#ef4444',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                            >
-                              <i className="fas fa-trash"></i> Delete
-                            </button>
-                            <button
-                              onClick={() => printRecord(record.id)}
-                              style={{
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                color: 'white',
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                background: '#8b5cf6',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                            >
-                              <i className="fas fa-file-pdf"></i> PDF
-                            </button>
+                            {hasPermission('stock_check', 'view') && (
+                              <button
+                                onClick={() => viewRecord(record.id)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '6px',
+                                  border: 'none',
+                                  color: 'white',
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                  background: '#3b82f6',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <i className="fas fa-eye"></i> View
+                              </button>
+                            )}
+                            {hasPermission('stock_check', 'edit') && (
+                              <button
+                                onClick={() => editRecord(record.id)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '6px',
+                                  border: 'none',
+                                  color: 'white',
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                  background: '#10b981',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <i className="fas fa-edit"></i> Edit
+                              </button>
+                            )}
+                            {hasPermission('stock_check', 'delete') && (
+                              <button
+                                onClick={() => deleteRecord(record.id)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '6px',
+                                  border: 'none',
+                                  color: 'white',
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                  background: '#ef4444',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <i className="fas fa-trash"></i> Delete
+                              </button>
+                            )}
+                            {hasPermission('stock_check', 'view') && (
+                              <button
+                                onClick={() => printRecord(record.id)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '6px',
+                                  border: 'none',
+                                  color: 'white',
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                  background: '#8b5cf6',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                              >
+                                <i className="fas fa-file-pdf"></i> PDF
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -923,6 +1295,7 @@ const StockCheckPage = () => {
           </div>
         </div>
       </div>
+      </>
     );
   }
 
@@ -934,12 +1307,41 @@ const StockCheckPage = () => {
   );
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'linear-gradient(120deg, #fceabb, #f8b500)',
-      padding: '24px',
-      fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
-    }}>
+    <>
+      <style>{`
+        /* Hide number input spinners */
+        input[type="number"]::-webkit-outer-spin-button,
+        input[type="number"]::-webkit-inner-spin-button {
+          -webkit-appearance: none;
+          margin: 0;
+        }
+        input[type="number"] {
+          -moz-appearance: textfield;
+        }
+        /* Excel-like input styling */
+        .excel-input {
+          border: 1px solid #d1d5db !important;
+          border-radius: 2px !important;
+          padding: 6px 8px !important;
+          font-size: 13px !important;
+          background: #ffffff !important;
+          transition: all 0.15s ease !important;
+        }
+        .excel-input:focus {
+          border-color: #2563eb !important;
+          box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1) !important;
+          outline: none !important;
+        }
+        .excel-input:hover:not(:focus) {
+          border-color: #9ca3af !important;
+        }
+      `}</style>
+      <div style={{
+        minHeight: '100vh',
+        background: 'linear-gradient(120deg, #fceabb, #f8b500)',
+        padding: '24px',
+        fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
+      }}>
       <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
         {/* Header */}
         <div style={{
@@ -958,8 +1360,32 @@ const StockCheckPage = () => {
               {isViewMode ? 'Viewing saved stock check data' : 'Count bottles for each category and brand'}
             </p>
           </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '12px', fontWeight: 600, color: '#0f2b57' }}>
+              Stock Date
+            </label>
+            <input
+              type="date"
+              value={checkDate}
+              onChange={(e) => setCheckDate(e.target.value)}
+              disabled={isViewMode}
+              style={{
+                padding: '8px 10px',
+                borderRadius: '8px',
+                border: '1px solid #e5e7eb',
+                outline: 'none',
+                fontSize: '14px',
+                minWidth: '180px'
+              }}
+            />
+            {previousRecordDate && (
+              <span style={{ fontSize: '11px', color: '#64748b' }}>
+                Carry-forward source: {previousRecordDate}
+              </span>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {!isViewMode && (
+            {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
               <button
                 onClick={saveStockCheck}
                 style={{
@@ -1003,6 +1429,24 @@ const StockCheckPage = () => {
             </button>
           </div>
         </div>
+
+        {needsSetup && (
+          <div style={{
+            background: '#fff8e1',
+            border: '1px solid #facc15',
+            borderRadius: '10px',
+            padding: '12px 16px',
+            marginBottom: '12px',
+            color: '#92400e',
+            fontSize: '13px'
+          }}>
+            <strong>Setup required:</strong> Please add brands for{' '}
+            {missingCategoryIds
+              .map(id => categories.find(cat => cat.id === id)?.name || id)
+              .join(', ')}{' '}
+            before saving. Use the <em>+ Add Brand</em> button under each category.
+          </div>
+        )}
 
         {/* Category Tabs */}
         <div style={{
@@ -1074,7 +1518,7 @@ const StockCheckPage = () => {
                   fontSize: '14px'
                 }}
               />
-              {!isViewMode && (
+              {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                 <button
                   onClick={() => setShowAddBrandModal(true)}
                   style={{
@@ -1096,19 +1540,30 @@ const StockCheckPage = () => {
           </div>
 
           {/* Brand Table */}
-          <div style={{ maxHeight: '58vh', overflow: 'auto', paddingRight: '6px' }}>
+          <div 
+            style={{ maxHeight: '58vh', overflow: 'auto', paddingRight: '6px' }}
+            onWheel={handleWheel}
+          >
+            {templateLoading ? (
+              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
+                Loading template...
+              </div>
+            ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>S.No</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', width: '25%', minWidth: '200px' }}>Brand Name</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', width: '60px' }}>S.No</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', minWidth: '280px', width: '30%' }}>Brand Name</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>ML/LTR</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>OB (Previous)</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Total Bottles</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Opening Balance</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Purchase (Receipt)</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Total</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Sales</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Closing Balance</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Invoice Price</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>MRP Price</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Selling Price</th>
-                  {!isViewMode && (
+                  {!isViewMode && hasPermission('stock_check', 'edit') && (
                     <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Actions</th>
                   )}
                 </tr>
@@ -1116,7 +1571,10 @@ const StockCheckPage = () => {
               <tbody>
                 {filteredBrands.length === 0 ? (
                   <tr>
-                    <td colSpan={isViewMode ? 8 : 9} style={{ textAlign: 'center', padding: '32px', color: '#777', fontSize: '12px' }}>
+                    <td
+                      colSpan={isViewMode ? 11 : (hasPermission('stock_check', 'edit') ? 12 : 11)}
+                      style={{ textAlign: 'center', padding: '32px', color: '#777', fontSize: '12px' }}
+                    >
                       {searchTerm ? 'No brands match your search.' : 'No brands found. Use + Add Brand to add.'}
                     </td>
                   </tr>
@@ -1130,16 +1588,23 @@ const StockCheckPage = () => {
                           value={brand.name || ''}
                           onChange={(e) => updateBrandField(activeCategoryName, idx, 'name', e.target.value)}
                           readOnly={isViewMode}
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'name', 'size')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
@@ -1148,56 +1613,150 @@ const StockCheckPage = () => {
                           value={brand.size || ''}
                           onChange={(e) => updateBrandField(activeCategoryName, idx, 'size', e.target.value)}
                           readOnly={isViewMode}
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'size', 'openingBalance')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                         <input
                           type="number"
                           min="0"
-                          value={brand.ob !== undefined && brand.ob !== null ? brand.ob : ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'ob', parseInt(e.target.value) || 0)}
+                          value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'openingBalance', e.target.value)}
                           readOnly={isViewMode}
-                          placeholder="0"
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'openingBalance', 'purchase')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                         <input
                           type="number"
                           min="0"
-                          value={brand.count !== undefined && brand.count !== null ? brand.count : ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'count', parseInt(e.target.value) || 0)}
+                          value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'purchase', e.target.value)}
                           readOnly={isViewMode}
-                          placeholder="0"
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'purchase', 'sales')}
+                          onWheel={(e) => e.preventDefault()}
+                        />
+                      </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
+                        {brand.total ?? 0}
+                      </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          value={brand.sales === 0 || brand.sales === null || brand.sales === undefined ? '' : brand.sales}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'sales', e.target.value)}
+                          readOnly={isViewMode}
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
+                          style={{
+                            width: '100%',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
+                            outline: 'none',
+                            fontSize: '13px',
+                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
+                          }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'sales', 'invoicePrice')}
+                          onWheel={(e) => e.preventDefault()}
+                        />
+                      </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
+                        {brand.closingBalance ?? 0}
+                      </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={brand.invoicePrice === 0 || brand.invoicePrice === null || brand.invoicePrice === undefined ? '' : brand.invoicePrice}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'invoicePrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
+                          readOnly={isViewMode}
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
+                          style={{
+                            width: '100%',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
+                            outline: 'none',
+                            fontSize: '13px',
+                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
+                          }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'invoicePrice', 'mrpPrice')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
@@ -1205,20 +1764,30 @@ const StockCheckPage = () => {
                           type="number"
                           min="0"
                           step="0.01"
-                          value={brand.invoicePrice !== undefined && brand.invoicePrice !== null ? brand.invoicePrice : ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'invoicePrice', parseFloat(e.target.value) || 0)}
+                          value={brand.mrpPrice === 0 || brand.mrpPrice === null || brand.mrpPrice === undefined ? '' : brand.mrpPrice}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'mrpPrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
                           readOnly={isViewMode}
-                          placeholder="0.00"
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'mrpPrice', 'sellingPrice')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
@@ -1226,44 +1795,33 @@ const StockCheckPage = () => {
                           type="number"
                           min="0"
                           step="0.01"
-                          value={brand.mrpPrice !== undefined && brand.mrpPrice !== null ? brand.mrpPrice : ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'mrpPrice', parseFloat(e.target.value) || 0)}
+                          value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
+                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'sellingPrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
                           readOnly={isViewMode}
-                          placeholder="0.00"
+                          placeholder=""
+                          className={!isViewMode ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
+                            padding: isViewMode ? '10px 12px' : '6px 8px',
+                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isViewMode ? '8px' : '2px',
                             outline: 'none',
-                            fontSize: '14px',
+                            fontSize: '13px',
                             backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
+                            color: isViewMode ? '#6b7280' : '#111827',
+                            transition: 'all 0.15s ease',
+                            boxSizing: 'border-box',
+                            WebkitAppearance: 'none',
+                            MozAppearance: 'textfield',
+                            textAlign: 'right'
                           }}
+                          onFocus={handleInputFocus}
+                          onBlur={handleInputBlur}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'sellingPrice')}
+                          onWheel={(e) => e.preventDefault()}
                         />
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={brand.sellingPrice !== undefined && brand.sellingPrice !== null ? brand.sellingPrice : ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'sellingPrice', parseFloat(e.target.value) || 0)}
-                          readOnly={isViewMode}
-                          placeholder="0.00"
-                          style={{
-                            width: '100%',
-                            padding: '8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d0d7de',
-                            borderRadius: '6px',
-                            outline: 'none',
-                            fontSize: '14px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#222'
-                          }}
-                        />
-                      </td>
-                      {!isViewMode && (
+                      {!isViewMode && hasPermission('stock_check', 'edit') && (
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                           <button
                             onClick={() => removeBrand(activeCategoryName, idx)}
@@ -1289,6 +1847,7 @@ const StockCheckPage = () => {
                 )}
               </tbody>
             </table>
+            )}
           </div>
 
           {/* Footer */}
@@ -1317,11 +1876,12 @@ const StockCheckPage = () => {
             onClose={() => setShowAddBrandModal(false)}
             onSuccess={handleBrandsAdded}
             categoryId={activeCategory}
-            excludeBrandIds={currentBrands.map(b => b.id).filter(Boolean)}
+            excludeBrandIds={currentBrands.map(b => b.brandId || b.id).filter(Boolean)}
           />
         )}
       </div>
     </div>
+    </>
   );
 };
 

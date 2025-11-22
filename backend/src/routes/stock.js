@@ -1,9 +1,103 @@
 const express = require('express');
-const { body, validationResult, query } = require('express-validator');
+const { body, validationResult, query, param } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission, logActivity, isAdmin } = require('../middleware/auth');
+const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestrictions, enforceDataIsolation } = require('../middleware/auth');
 
 const router = express.Router();
+
+const sanitizeNumber = (value, defaultValue = 0, precision = 2) => {
+  if (value === null || value === undefined || value === '') {
+    return defaultValue;
+  }
+  const num = typeof value === 'number' ? value : parseFloat(value);
+  if (Number.isNaN(num)) {
+    return defaultValue;
+  }
+  if (precision === 0) {
+    return Math.max(0, Math.trunc(num));
+  }
+  return Math.max(0, parseFloat(num.toFixed(precision)));
+};
+
+const buildBrandKey = (brand = {}) => {
+  if (brand.brandId || brand.brand_id || brand.id) {
+    return `id:${brand.brandId || brand.brand_id || brand.id}`;
+  }
+  const category = brand.categoryName || brand.category || '';
+  const name = brand.name || '';
+  const size = brand.size || '';
+  return `${category}::${name}::${size}`;
+};
+
+const normalizeBrandEntry = (brandPayload = {}, categoryContext = {}) => {
+  const openingBalance = sanitizeNumber(
+    brandPayload.openingBalance ?? brandPayload.opening_balance ?? brandPayload.ob ?? 0,
+    0,
+    0
+  );
+  const purchase = sanitizeNumber(
+    brandPayload.purchase ?? brandPayload.receipt ?? 0,
+    0,
+    0
+  );
+  const sales = sanitizeNumber(
+    brandPayload.sales ?? 0,
+    0,
+    0
+  );
+  const total = openingBalance + purchase;
+  const closingBalance = Math.max(0, total - sales);
+
+  return {
+    brandId: brandPayload.brandId ?? brandPayload.brand_id ?? brandPayload.id ?? null,
+    categoryId: brandPayload.categoryId ?? brandPayload.category_id ?? categoryContext.categoryId ?? null,
+    name: brandPayload.name || '',
+    size: brandPayload.size || '750ml',
+    openingBalance,
+    purchase,
+    total,
+    sales,
+    closingBalance,
+    invoicePrice: sanitizeNumber(
+      brandPayload.invoicePrice ?? brandPayload.invoice_price ?? categoryContext.invoicePrice ?? 0
+    ),
+    mrpPrice: sanitizeNumber(
+      brandPayload.mrpPrice ?? brandPayload.mrp_price ?? categoryContext.mrpPrice ?? 0
+    ),
+    sellingPrice: sanitizeNumber(
+      brandPayload.sellingPrice ?? brandPayload.selling_price ?? categoryContext.sellingPrice ?? 0
+    )
+  };
+};
+
+const prepareStockPayload = (stockData = {}) => {
+  if (!stockData || typeof stockData !== 'object') {
+    throw new Error('Invalid stock data payload');
+  }
+
+  const normalizedData = {};
+  let totalCategories = 0;
+  let totalBottles = 0;
+
+  Object.keys(stockData).forEach(categoryName => {
+    const brands = Array.isArray(stockData[categoryName]) ? stockData[categoryName] : [];
+    const normalizedBrands = brands
+      .map(brand => normalizeBrandEntry(brand))
+      .filter(brand => brand.name && brand.name.trim().length > 0);
+
+    if (normalizedBrands.length > 0) {
+      normalizedData[categoryName] = normalizedBrands;
+      totalCategories += 1;
+      totalBottles += normalizedBrands.reduce((sum, brand) => sum + (brand.closingBalance || 0), 0);
+    }
+  });
+
+  return {
+    normalizedData,
+    totalCategories,
+    totalBottles
+  };
+};
 
 // Get all categories
 router.get('/categories', authenticate, requirePermission('stock_check', 'view'), logActivity, async (req, res, next) => {
@@ -61,6 +155,262 @@ router.get('/categories/:categoryId/brands-for-selection', authenticate, require
     next(error);
   }
 });
+
+// Get user brand preferences grouped by category
+router.get('/brand-preferences',
+  authenticate,
+  requirePermission('stock_check', 'view'),
+  logActivity,
+  async (req, res, next) => {
+    try {
+      const categoriesResult = await pool.query(
+        'SELECT id, name FROM stock_categories ORDER BY name'
+      );
+
+      const prefsResult = await pool.query(
+        `SELECT usp.category_id, usp.brand_id, usp.sort_order,
+                c.name AS category_name,
+                b.name, b.size, b.ob, b.invoice_price, b.mrp_price, b.selling_price
+         FROM user_stock_brand_preferences usp
+         JOIN stock_categories c ON usp.category_id = c.id
+         JOIN brands b ON usp.brand_id = b.id
+         WHERE usp.user_id = $1
+         ORDER BY c.name, usp.sort_order, b.name`,
+        [req.user.id]
+      );
+
+      const selections = {};
+      prefsResult.rows.forEach(row => {
+        if (!selections[row.category_id]) {
+          selections[row.category_id] = {
+            categoryId: row.category_id,
+            categoryName: row.category_name,
+            brands: []
+          };
+        }
+        selections[row.category_id].brands.push({
+          id: row.brand_id,
+          name: row.name,
+          size: row.size,
+          ob: row.ob,
+          invoice_price: Number(row.invoice_price || 0),
+          mrp_price: Number(row.mrp_price || 0),
+          selling_price: Number(row.selling_price || 0),
+          sort_order: row.sort_order
+        });
+      });
+
+      const missingCategoryIds = categoriesResult.rows
+        .filter(cat => !selections[cat.id] || selections[cat.id].brands.length === 0)
+        .map(cat => cat.id);
+
+      res.json({
+        categories: categoriesResult.rows,
+        selections,
+        missingCategoryIds
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Update user brand preferences for a specific category
+router.put('/brand-preferences/:categoryId',
+  authenticate,
+  requirePermission('stock_check', 'edit'),
+  logActivity,
+  [
+    param('categoryId').isInt().withMessage('Category ID is required'),
+    body('brandIds').isArray().withMessage('brandIds must be an array'),
+    body('brandIds.*').isInt().withMessage('brandIds must contain only integers')
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const categoryId = parseInt(req.params.categoryId, 10);
+      let brandIds = req.body.brandIds || [];
+
+      // Ensure category exists
+      const categoryResult = await pool.query(
+        'SELECT id FROM stock_categories WHERE id = $1',
+        [categoryId]
+      );
+      if (categoryResult.rows.length === 0) {
+        return res.status(404).json({ error: 'Category not found' });
+      }
+
+      // Remove duplicates while preserving order
+      const seen = new Set();
+      brandIds = brandIds.filter(id => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+
+      if (brandIds.length > 0) {
+        const brandsResult = await pool.query(
+          'SELECT id FROM brands WHERE category_id = $1 AND id = ANY($2::int[])',
+          [categoryId, brandIds]
+        );
+
+        if (brandsResult.rows.length !== brandIds.length) {
+          return res.status(400).json({ error: 'One or more brands are invalid for this category' });
+        }
+      }
+
+      await pool.query('BEGIN');
+      try {
+        await pool.query(
+          'DELETE FROM user_stock_brand_preferences WHERE user_id = $1 AND category_id = $2',
+          [req.user.id, categoryId]
+        );
+
+        for (let i = 0; i < brandIds.length; i += 1) {
+          await pool.query(
+            `INSERT INTO user_stock_brand_preferences (user_id, category_id, brand_id, sort_order)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, brand_id)
+             DO UPDATE SET category_id = EXCLUDED.category_id, sort_order = EXCLUDED.sort_order, updated_at = CURRENT_TIMESTAMP`,
+            [req.user.id, categoryId, brandIds[i], i]
+          );
+        }
+
+        await pool.query('COMMIT');
+      } catch (error) {
+        await pool.query('ROLLBACK');
+        throw error;
+      }
+
+      res.json({
+        message: 'Brand preferences updated successfully',
+        categoryId,
+        total: brandIds.length
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Provide pre-populated template for stock check (carry forward logic)
+router.get('/check-template',
+  authenticate,
+  requirePermission('stock_check', 'view'),
+  logActivity,
+  [
+    query('checkDate').optional().isISO8601().withMessage('checkDate must be a valid date')
+  ],
+  async (req, res, next) => {
+    try {
+      const targetDate = req.query.checkDate
+        ? new Date(req.query.checkDate)
+        : new Date();
+      const checkDate = targetDate.toISOString().split('T')[0];
+
+      const categoriesResult = await pool.query(
+        'SELECT id, name FROM stock_categories ORDER BY name'
+      );
+
+      const prefsResult = await pool.query(
+        `SELECT usp.category_id, usp.brand_id, usp.sort_order,
+                c.name AS category_name,
+                b.name, b.size, b.ob, b.invoice_price, b.mrp_price, b.selling_price
+         FROM user_stock_brand_preferences usp
+         JOIN stock_categories c ON usp.category_id = c.id
+         JOIN brands b ON usp.brand_id = b.id
+         WHERE usp.user_id = $1
+         ORDER BY usp.category_id, usp.sort_order, b.name`,
+        [req.user.id]
+      );
+
+      const preferenceMap = {};
+      prefsResult.rows.forEach(row => {
+        if (!preferenceMap[row.category_name]) {
+          preferenceMap[row.category_name] = [];
+        }
+        preferenceMap[row.category_name].push(row);
+      });
+
+      const missingCategoryIds = categoriesResult.rows
+        .filter(cat => !preferenceMap[cat.name] || preferenceMap[cat.name].length === 0)
+        .map(cat => cat.id);
+
+      // Fetch previous day's record for carry-forward
+      const previousRecordResult = await pool.query(
+        `SELECT check_date, stock_data
+         FROM stock_check_records
+         WHERE user_id = $1 AND check_date < $2
+         ORDER BY check_date DESC
+         LIMIT 1`,
+        [req.user.id, checkDate]
+      );
+
+      const previousRecord = previousRecordResult.rows[0];
+      const previousBrandMap = new Map();
+      if (previousRecord && previousRecord.stock_data) {
+        const stockData = typeof previousRecord.stock_data === 'string'
+          ? JSON.parse(previousRecord.stock_data)
+          : previousRecord.stock_data;
+        Object.keys(stockData || {}).forEach(categoryName => {
+          const brands = Array.isArray(stockData[categoryName]) ? stockData[categoryName] : [];
+          brands.forEach(brand => {
+            const key = buildBrandKey(brand);
+            previousBrandMap.set(key, brand);
+          });
+        });
+      }
+
+      const stockData = {};
+      Object.keys(preferenceMap).forEach(categoryName => {
+        const entries = preferenceMap[categoryName];
+        stockData[categoryName] = entries.map(pref => {
+          const templateKey = `id:${pref.brand_id}`;
+          const previousBrand = previousBrandMap.get(templateKey);
+          const openingBalance = previousBrand
+            ? sanitizeNumber(
+                previousBrand.closingBalance ??
+                previousBrand.closing_balance ??
+                previousBrand.count ??
+                previousBrand.total ??
+                0,
+                0,
+                0
+              )
+            : sanitizeNumber(pref.ob || 0, 0, 0);
+
+          const baseBrand = normalizeBrandEntry({
+            brandId: pref.brand_id,
+            name: pref.name,
+            size: pref.size,
+            openingBalance,
+            purchase: 0,
+            sales: 0,
+            invoicePrice: previousBrand?.invoicePrice ?? previousBrand?.invoice_price ?? pref.invoice_price ?? 0,
+            mrpPrice: previousBrand?.mrpPrice ?? previousBrand?.mrp_price ?? pref.mrp_price ?? 0,
+            sellingPrice: previousBrand?.sellingPrice ?? previousBrand?.selling_price ?? pref.selling_price ?? 0
+          }, { categoryId: pref.category_id });
+
+          return baseBrand;
+        });
+      });
+
+      res.json({
+        checkDate,
+        needsSetup: missingCategoryIds.length > 0,
+        missingCategoryIds,
+        stockData,
+        previousRecordDate: previousRecord ? previousRecord.check_date : null
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // Get all brands with categories (with all fields)
 router.get('/brands', authenticate, requirePermission('stock_check', 'view'), logActivity, async (req, res, next) => {
@@ -171,6 +521,7 @@ router.post('/check',
 // Get stock entries
 router.get('/entries',
   authenticate,
+  enforceDataIsolation,
   requirePermission('stock_check', 'view'),
   logActivity,
   [
@@ -192,6 +543,17 @@ router.get('/entries',
       `;
       const params = [];
       let paramCount = 1;
+
+      // Apply data isolation for Manager and Staff
+      const userIsAdmin = isAdmin(req.user);
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ` AND se.user_id = $${paramCount++}`;
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin) {
+        // Non-admin users can only see their own entries
+        query += ` AND se.user_id = $${paramCount++}`;
+        params.push(req.user.id);
+      }
 
       if (brandId) {
         query += ` AND se.brand_id = $${paramCount++}`;
@@ -289,6 +651,7 @@ router.post('/brands',
 // Update brand
 router.put('/brands/:id',
   authenticate,
+  enforceStaffRestrictions,
   requirePermission('stock_check', 'edit'),
   logActivity,
   [
@@ -373,7 +736,7 @@ router.put('/brands/:id',
 );
 
 // Delete brand
-router.delete('/brands/:id', authenticate, requirePermission('stock_check', 'delete'), logActivity, async (req, res, next) => {
+router.delete('/brands/:id', authenticate, enforceStaffRestrictions, requirePermission('stock_check', 'delete'), logActivity, async (req, res, next) => {
   try {
     const { id } = req.params;
 
@@ -560,19 +923,23 @@ router.post('/add-brands-to-register',
 // Get all stock check records
 router.get('/check-records',
   authenticate,
+  enforceDataIsolation,
   requirePermission('stock_check', 'view'),
   logActivity,
   async (req, res, next) => {
     try {
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
-      let query = `SELECT id, user_id, check_date, total_categories, total_bottles, status, created_at
+      let query = `SELECT id, user_id, check_date, stock_data, total_categories, total_bottles, status, created_at
                    FROM stock_check_records`;
       const params = [];
       
-      // Non-admin users can only see their own records
-      if (!userIsAdmin) {
+      // Apply data isolation for Manager and Staff
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ` WHERE user_id = $1`;
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin) {
+        // Non-admin users can only see their own records
         query += ` WHERE user_id = $1`;
         params.push(req.user.id);
       }
@@ -608,8 +975,7 @@ router.get('/check-records/:id',
 
       // Check permission - non-admin users can only view their own records
       const record = result.rows[0];
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
       if (!userIsAdmin && record.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
@@ -628,7 +994,7 @@ router.post('/check-records',
   requirePermission('stock_check', 'create'),
   logActivity,
   [
-    body('check_date').optional().isISO8601(),
+    body('check_date').isISO8601().withMessage('Stock check date is required'),
     body('stock_data').isObject().withMessage('Stock data is required'),
     body('total_categories').optional().isInt({ min: 0 }),
     body('total_bottles').optional().isInt({ min: 0 }),
@@ -644,10 +1010,23 @@ router.post('/check-records',
       const {
         check_date,
         stock_data,
-        total_categories = 0,
-        total_bottles = 0,
         status = 'Completed'
       } = req.body;
+
+       const existingRecord = await pool.query(
+         'SELECT id FROM stock_check_records WHERE user_id = $1 AND check_date = $2',
+         [req.user.id, check_date]
+       );
+
+       if (existingRecord.rows.length > 0) {
+         return res.status(400).json({ error: 'Stock check already exists for this date' });
+       }
+
+      const { normalizedData, totalCategories, totalBottles } = prepareStockPayload(stock_data);
+
+      if (totalCategories === 0) {
+        return res.status(400).json({ error: 'Please add at least one brand before saving the stock check' });
+      }
 
       const result = await pool.query(
         `INSERT INTO stock_check_records (user_id, check_date, stock_data, total_categories, total_bottles, status)
@@ -655,10 +1034,10 @@ router.post('/check-records',
          RETURNING *`,
         [
           req.user.id,
-          check_date || new Date().toISOString().split('T')[0],
-          JSON.stringify(stock_data),
-          total_categories,
-          total_bottles,
+          check_date,
+          JSON.stringify(normalizedData),
+          totalCategories,
+          totalBottles,
           status
         ]
       );
@@ -673,6 +1052,7 @@ router.post('/check-records',
 // Update stock check record
 router.put('/check-records/:id',
   authenticate,
+  enforceStaffRestrictions,
   requirePermission('stock_check', 'edit'),
   logActivity,
   [
@@ -691,6 +1071,14 @@ router.put('/check-records/:id',
 
       const { id } = req.params;
       const { check_date, stock_data, total_categories, total_bottles, status } = req.body;
+      let normalizedPayload = null;
+
+      if (stock_data !== undefined) {
+        normalizedPayload = prepareStockPayload(stock_data);
+        if (normalizedPayload.totalCategories === 0) {
+          return res.status(400).json({ error: 'Please retain at least one brand when updating the stock check' });
+        }
+      }
 
       // Check if record exists and verify permission
       const existingResult = await pool.query(
@@ -704,8 +1092,7 @@ router.put('/check-records/:id',
 
       // Check permission - non-admin users can only update their own records
       const record = existingResult.rows[0];
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
       if (!userIsAdmin && record.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
@@ -718,11 +1105,6 @@ router.put('/check-records/:id',
       if (check_date !== undefined) {
         updates.push(`check_date = $${paramCount++}`);
         values.push(check_date);
-      }
-
-      if (stock_data !== undefined) {
-        updates.push(`stock_data = $${paramCount++}`);
-        values.push(JSON.stringify(stock_data));
       }
 
       if (total_categories !== undefined) {
@@ -738,6 +1120,21 @@ router.put('/check-records/:id',
       if (status !== undefined) {
         updates.push(`status = $${paramCount++}`);
         values.push(status);
+      }
+
+      if (normalizedPayload) {
+        updates.push(`stock_data = $${paramCount++}`);
+        values.push(JSON.stringify(normalizedPayload.normalizedData));
+
+        if (total_categories === undefined) {
+          updates.push(`total_categories = $${paramCount++}`);
+          values.push(normalizedPayload.totalCategories);
+        }
+
+        if (total_bottles === undefined) {
+          updates.push(`total_bottles = $${paramCount++}`);
+          values.push(normalizedPayload.totalBottles);
+        }
       }
 
       if (updates.length === 0) {
@@ -767,6 +1164,7 @@ router.put('/check-records/:id',
 // Delete stock check record
 router.delete('/check-records/:id',
   authenticate,
+  enforceStaffRestrictions,
   requirePermission('stock_check', 'delete'),
   logActivity,
   async (req, res, next) => {
@@ -785,8 +1183,7 @@ router.delete('/check-records/:id',
 
       // Check permission - non-admin users can only delete their own records
       const record = existingResult.rows[0];
-      const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-      const userIsAdmin = userRoles.some(r => r.toLowerCase() === 'admin');
+      const userIsAdmin = isAdmin(req.user);
       
       if (!userIsAdmin && record.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });

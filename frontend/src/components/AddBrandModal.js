@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { API_URL } from '../utils/constants';
 
 const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds = [] }) => {
   const [brands, setBrands] = useState([]);
@@ -7,8 +8,6 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
 
   useEffect(() => {
     if (isOpen && categoryId) {
@@ -54,7 +53,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
     return selectedBrands.some(sb => sb.id === brandId);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (selectedBrands.length === 0) {
       alert('Please select at least one brand');
       return;
@@ -62,8 +61,10 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
 
     setSubmitting(true);
     try {
-      onSuccess?.(selectedBrands);
-      onClose();
+      if (onSuccess) {
+        await onSuccess(selectedBrands);
+      }
+      onClose?.();
     } catch (error) {
       console.error('Error adding brands:', error);
       alert('Failed to add brands');
@@ -79,29 +80,38 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
   if (!isOpen) return null;
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      background: 'rgba(0, 0, 0, 0.5)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 50,
-      padding: '16px'
-    }}>
-      <div style={{
-        background: '#ffffff',
-        borderRadius: '12px',
-        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)',
-        maxWidth: '800px',
-        width: '100%',
-        maxHeight: '90vh',
+    <div 
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        background: 'rgba(0, 0, 0, 0.5)',
         display: 'flex',
-        flexDirection: 'column'
-      }}>
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 50,
+        padding: '16px'
+      }}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-brand-modal-title"
+    >
+      <div 
+        style={{
+          background: '#ffffff',
+          borderRadius: '12px',
+          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)',
+          maxWidth: '800px',
+          width: '100%',
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column'
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div style={{
           padding: '24px',
@@ -113,12 +123,15 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
             alignItems: 'center',
             marginBottom: '16px'
           }}>
-            <h2 style={{
-              margin: 0,
-              fontSize: '24px',
-              fontWeight: 700,
-              color: '#222'
-            }}>
+            <h2 
+              id="add-brand-modal-title"
+              style={{
+                margin: 0,
+                fontSize: '20px',
+                fontWeight: 700,
+                color: '#222'
+              }}
+            >
               Add Brands to Stock Check
             </h2>
             <button
