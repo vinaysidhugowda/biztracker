@@ -87,6 +87,17 @@ app.use('/api/liter-statements', literStatementRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/activity', activityRoutes);
 
+// Serve static files from React app (ADD THIS CODE)
+const path = require('path');
+app.use(express.static(path.join(__dirname, '../../frontend/build')));
+
+// Serve React app for all non-API routes (ADD THIS CODE)
+app.get('*', (req, res) => {
+  if (!req.path.startsWith('/api')) {
+    res.sendFile(path.join(__dirname, '../../frontend/build/index.html'));
+  }
+});
+
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error('[ERROR HANDLER]', err.stack || err);
