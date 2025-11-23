@@ -19,8 +19,23 @@ const activityRoutes = require('./routes/activity');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Security middleware
-app.use(helmet());
+// Security middleware - configure for HTTP/HTTPS
+const isProduction = process.env.NODE_ENV === 'production';
+const isHTTPS = process.env.HTTPS === 'true' || process.env.PROTOCOL === 'https';
+
+app.use(helmet({
+  crossOriginOpenerPolicy: isHTTPS ? { policy: "same-origin" } : false,
+  crossOriginEmbedderPolicy: isHTTPS ? { policy: "require-corp" } : false,
+  contentSecurityPolicy: isProduction ? {
+    directives: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+      imgSrc: ["'self'", "data:", "blob:"],
+    },
+  } : false,
+}));
 app.use(cors({
   origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
   credentials: true
