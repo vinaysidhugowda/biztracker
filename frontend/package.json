@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "BizTracker Frontend Application",
   "private": true,
+  "homepage": "http://43.205.232.202:5000",
   "dependencies": {
     "axios": "^1.7.9",
     "framer-motion": "^12.23.24",
