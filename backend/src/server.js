@@ -26,18 +26,23 @@ const isHTTPS = process.env.HTTPS === 'true' || process.env.PROTOCOL === 'https'
 app.use(helmet({
   crossOriginOpenerPolicy: isHTTPS ? { policy: "same-origin" } : false,
   crossOriginEmbedderPolicy: isHTTPS ? { policy: "require-corp" } : false,
-  contentSecurityPolicy: isProduction ? {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
-      imgSrc: ["'self'", "data:", "blob:"],
-    },
-  } : false,
+  contentSecurityPolicy: false, // Disable CSP to prevent HTTPS upgrade issues
+  upgradeInsecureRequests: false, // Don't upgrade HTTP to HTTPS
 }));
+// CORS configuration - allow same origin (when serving frontend) and configured origins
+const allowedOrigins = process.env.CORS_ORIGIN 
+  ? process.env.CORS_ORIGIN.split(',').map(origin => origin.trim())
+  : ['http://localhost:3000', 'http://43.205.232.202:5000'];
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests) or same-origin requests
+    if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://43.205.232.202')) {
+      callback(null, true);
+    } else {
+      callback(null, true); // Allow all for now - can be restricted in production
+    }
+  },
   credentials: true
 }));
 
@@ -87,18 +92,7 @@ app.use('/api/liter-statements', literStatementRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/activity', activityRoutes);
 
-// Serve static files from React app (ADD THIS CODE)
-const path = require('path');
-app.use(express.static(path.join(__dirname, '../../frontend/build')));
-
-// Serve React app for all non-API routes (ADD THIS CODE)
-app.get('*', (req, res) => {
-  if (!req.path.startsWith('/api')) {
-    res.sendFile(path.join(__dirname, '../../frontend/build/index.html'));
-  }
-});
-
-// Error handling middleware
+// Error handling middleware (must be before static file serving)
 app.use((err, req, res, next) => {
   console.error('[ERROR HANDLER]', err.stack || err);
   const statusCode = err.status || err.statusCode || 500;
@@ -110,8 +104,43 @@ app.use((err, req, res, next) => {
   });
 });
 
-// 404 handler
-app.use((req, res) => {
+// Serve static files from React app
+const path = require('path');
+const buildPath = path.join(__dirname, '../../frontend/build');
+
+// Check if build directory exists
+const fs = require('fs');
+if (fs.existsSync(buildPath)) {
+  app.use(express.static(buildPath, {
+    maxAge: '1d', // Cache static assets for 1 day
+    etag: true,
+    lastModified: true
+  }));
+  console.log('✓ Static files will be served from:', buildPath);
+} else {
+  console.warn('⚠ Frontend build directory not found:', buildPath);
+  console.warn('⚠ Please run "npm run build" in the frontend directory');
+}
+
+// Serve React app for all non-API routes (must be last)
+app.get('*', (req, res, next) => {
+  // Skip API routes
+  if (req.path.startsWith('/api')) {
+    return next();
+  }
+  
+  // Check if build exists before trying to serve
+  if (fs.existsSync(buildPath)) {
+    res.sendFile(path.join(buildPath, 'index.html'));
+  } else {
+    res.status(503).json({ 
+      error: 'Frontend not built. Please run "npm run build" in the frontend directory.' 
+    });
+  }
+});
+
+// 404 handler for API routes only
+app.use('/api/*', (req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
