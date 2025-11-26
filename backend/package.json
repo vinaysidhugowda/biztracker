@@ -7,12 +7,9 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "migrate": "node src/database/migrate.js",
-    "migrate:brands-csv": "node src/database/migrateBrandsFromCSV.js",
     "import:brands": "node src/database/importBrandsFromCSV.js",
     "seed": "node src/database/seed.js",
-    "create-admin": "node src/database/createAdminUser.js",
-    "create-admin:simple": "node src/database/createAdminUserSimple.js",
-    "check-users": "node src/database/checkUsers.js",
+    "create-admin": "node src/database/createAdminUserSimple.js",
     "test": "jest"
   },
   "keywords": [

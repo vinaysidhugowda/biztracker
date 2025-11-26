@@ -14,6 +14,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(false);
   const [currentStatementId, setCurrentStatementId] = useState(null);
+  
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 5;
   const [modalOpen, setModalOpen] = useState(false);
   const [modalData, setModalData] = useState({ row: '', brand: '', target: '' });
   const [calculationRows, setCalculationRows] = useState([{ bottles: '', ml: '', liter: 0 }]);
@@ -43,6 +47,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   useEffect(() => {
     if (view === 'list') {
       loadStatements();
+      setCurrentPage(1); // Reset to first page when switching to list view
     }
   }, [view]);
 
@@ -476,17 +481,17 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   const openCalculationModal = (row, brand, targetId) => {
     setModalData({ row, brand, target: targetId });
-    setCalculationRows([{ bottles: '', ml: '750', liter: 0 }]);
+    setCalculationRows([{ bottles: '', ml: '', liter: 0 }]);
     setModalOpen(true);
   };
 
   const closeModal = () => {
     setModalOpen(false);
-    setCalculationRows([{ bottles: '', ml: '750', liter: 0 }]);
+    setCalculationRows([{ bottles: '', ml: '', liter: 0 }]);
   };
 
   const addCalculationRow = () => {
-    setCalculationRows([...calculationRows, { bottles: '', ml: '750', liter: 0 }]);
+    setCalculationRows([...calculationRows, { bottles: '', ml: '', liter: 0 }]);
   };
 
   const updateCalculationRow = (index, field, value) => {
@@ -542,6 +547,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       return `${month}/${year}`;
     }
   };
+
+  // Pagination calculations
+  const totalPages = Math.ceil(statements.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedStatements = statements.slice(startIndex, endIndex);
 
   if (view === 'list') {
     return (
@@ -609,7 +620,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </td>
                     </tr>
                   ) : (
-                    statements.map((stmt, index) => {
+                    paginatedStatements.map((stmt, index) => {
                       const totals = stmt.totals || {
                         opening: '0.000',
                         purchase: '0.000',
@@ -618,10 +629,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                         closing: '0.000',
                         beer: '0.000'
                       };
+                      const serialNumber = startIndex + index + 1;
 
                       return (
                         <tr key={stmt.id} id={`statement-${stmt.id}`} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
-                          <td className="p-3 text-sm">{index + 1}</td>
+                          <td className="p-3 text-sm">{serialNumber}</td>
                           <td className="p-3 text-sm font-medium">{formatMonth(stmt.month, stmt.year)}</td>
                           <td className="p-3 text-sm">{totals.opening}</td>
                           <td className="p-3 text-sm">{totals.purchase}</td>
@@ -662,6 +674,55 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 </tbody>
               </table>
             </div>
+            
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="flex justify-center items-center gap-2 mt-6 p-4 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-xl">
+                <button
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={currentPage === 1}
+                  className={`px-4 py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center gap-2 transition-all ${
+                    currentPage === 1
+                      ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
+                      : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
+                  }`}
+                >
+                  <i className="fas fa-chevron-left"></i> Previous
+                </button>
+                
+                <div className="flex gap-1 items-center">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                    <button
+                      key={page}
+                      onClick={() => setCurrentPage(page)}
+                      className={`px-3 py-2 rounded-lg border border-indigo-200 text-sm min-w-[40px] transition-all ${
+                        currentPage === page
+                          ? 'bg-gradient-to-r from-indigo-600 to-indigo-800 text-white font-bold'
+                          : 'bg-white text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer'
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                </div>
+                
+                <button
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={currentPage === totalPages}
+                  className={`px-4 py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center gap-2 transition-all ${
+                    currentPage === totalPages
+                      ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
+                      : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
+                  }`}
+                >
+                  Next <i className="fas fa-chevron-right"></i>
+                </button>
+                
+                <div className="ml-4 px-3 py-2 bg-white rounded-lg border border-indigo-200 text-sm text-indigo-700 font-semibold">
+                  Page {currentPage} of {totalPages}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

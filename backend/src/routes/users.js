@@ -77,28 +77,34 @@ router.post('/',
       let staffPasswordHash = null;
 
       if (normalizedRoles.includes('admin')) {
-        if (!adminPassword || adminPassword.length < 6) {
+        if (!adminPassword || adminPassword.trim().length < 6) {
           return res.status(400).json({ error: 'Admin password is required (min 6 characters)' });
         }
-        adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+        adminPasswordHash = await bcrypt.hash(adminPassword.trim(), 10);
       }
 
       if (normalizedRoles.includes('manager')) {
-        if (!managerPassword || managerPassword.length < 6) {
+        if (!managerPassword || managerPassword.trim().length < 6) {
           return res.status(400).json({ error: 'Manager password is required (min 6 characters)' });
         }
-        managerPasswordHash = await bcrypt.hash(managerPassword, 10);
+        managerPasswordHash = await bcrypt.hash(managerPassword.trim(), 10);
       }
 
       if (normalizedRoles.includes('staff')) {
-        if (!staffPassword || staffPassword.length < 6) {
+        if (!staffPassword || staffPassword.trim().length < 6) {
           return res.status(400).json({ error: 'Staff password is required (min 6 characters)' });
         }
-        staffPasswordHash = await bcrypt.hash(staffPassword, 10);
+        staffPasswordHash = await bcrypt.hash(staffPassword.trim(), 10);
+      }
+
+      // Validate phone number format (numeric only, 10-20 digits)
+      const phoneRegex = /^[0-9]{10,20}$/;
+      if (!phoneRegex.test(phone.trim())) {
+        return res.status(400).json({ error: 'Phone number must contain only digits and be between 10-20 characters' });
       }
 
       // Check if phone already exists
-      const existingUser = await pool.query('SELECT id FROM users WHERE phone = $1', [phone]);
+      const existingUser = await pool.query('SELECT id FROM users WHERE phone = $1', [phone.trim()]);
       if (existingUser.rows.length > 0) {
         return res.status(400).json({ error: 'Phone number already exists' });
       }
@@ -159,19 +165,36 @@ router.put('/:id',
         values.push(name);
       }
       if (phone !== undefined) {
+        // Validate phone number format (numeric only, 10-20 digits)
+        const phoneRegex = /^[0-9]{10,20}$/;
+        if (!phoneRegex.test(phone.trim())) {
+          return res.status(400).json({ error: 'Phone number must contain only digits and be between 10-20 characters' });
+        }
+        
         // Check if phone is already taken by another user
-        const phoneCheck = await pool.query('SELECT id FROM users WHERE phone = $1 AND id != $2', [phone, id]);
+        const phoneCheck = await pool.query('SELECT id FROM users WHERE phone = $1 AND id != $2', [phone.trim(), id]);
         if (phoneCheck.rows.length > 0) {
           return res.status(400).json({ error: 'Phone number already exists' });
         }
         updates.push(`phone = $${paramCount++}`);
-        values.push(phone);
+        values.push(phone.trim());
       }
       if (shop_name !== undefined) {
         updates.push(`shop_name = $${paramCount++}`);
         values.push(shop_name || null);
       }
       if (roles !== undefined) {
+        // Validate that admin role cannot be assigned via API
+        const normalizedRoles = roles.map(r => r.toLowerCase());
+        if (normalizedRoles.includes('admin')) {
+          return res.status(400).json({ error: 'Cannot assign admin role via API. Admin role must be assigned directly in the database.' });
+        }
+        
+        // Validate at least one role
+        if (!roles || roles.length === 0) {
+          return res.status(400).json({ error: 'At least one role is required' });
+        }
+        
         updates.push(`roles = $${paramCount++}`);
         values.push(roles);
       }
@@ -180,29 +203,29 @@ router.put('/:id',
         values.push(is_active);
       }
 
-      // Handle password updates
-      if (adminPassword !== undefined) {
-        if (adminPassword && adminPassword.length < 6) {
+      // Handle password updates - only update if password is provided and not empty
+      if (adminPassword !== undefined && adminPassword !== null && adminPassword !== '') {
+        if (adminPassword.length < 6) {
           return res.status(400).json({ error: 'Admin password must be at least 6 characters' });
         }
         updates.push(`admin_password_hash = $${paramCount++}`);
-        values.push(adminPassword ? await bcrypt.hash(adminPassword, 10) : null);
+        values.push(await bcrypt.hash(adminPassword, 10));
       }
 
-      if (managerPassword !== undefined) {
-        if (managerPassword && managerPassword.length < 6) {
+      if (managerPassword !== undefined && managerPassword !== null && managerPassword !== '') {
+        if (managerPassword.length < 6) {
           return res.status(400).json({ error: 'Manager password must be at least 6 characters' });
         }
         updates.push(`manager_password_hash = $${paramCount++}`);
-        values.push(managerPassword ? await bcrypt.hash(managerPassword, 10) : null);
+        values.push(await bcrypt.hash(managerPassword, 10));
       }
 
-      if (staffPassword !== undefined) {
-        if (staffPassword && staffPassword.length < 6) {
+      if (staffPassword !== undefined && staffPassword !== null && staffPassword !== '') {
+        if (staffPassword.length < 6) {
           return res.status(400).json({ error: 'Staff password must be at least 6 characters' });
         }
         updates.push(`staff_password_hash = $${paramCount++}`);
-        values.push(staffPassword ? await bcrypt.hash(staffPassword, 10) : null);
+        values.push(await bcrypt.hash(staffPassword, 10));
       }
 
       if (updates.length === 0) {

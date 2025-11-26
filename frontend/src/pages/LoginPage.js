@@ -11,11 +11,52 @@ const LoginPage = () => {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
+  // Super Admin phone number
+  const SUPER_ADMIN_PHONE = '9845557639';
+
+  // Default roles (Admin is hidden)
+  const [availableRoles, setAvailableRoles] = useState(['Manager', 'Staff']);
+
   useEffect(() => {
     if (isAuthenticated) {
       navigate('/');
     }
   }, [isAuthenticated, navigate]);
+
+  // Listen to phone number changes and dynamically show/hide Admin role
+  useEffect(() => {
+    if (phone === SUPER_ADMIN_PHONE) {
+      // Add Admin role when super admin phone is entered
+      setAvailableRoles(prevRoles => {
+        if (!prevRoles.includes('Admin')) {
+          return ['Manager', 'Staff', 'Admin'];
+        }
+        return prevRoles;
+      });
+      // Auto-select Admin role
+      setSelectedRole(prevRole => {
+        if (prevRole !== 'Admin') {
+          return 'Admin';
+        }
+        return prevRole;
+      });
+    } else {
+      // Remove Admin role when phone changes away from super admin
+      setAvailableRoles(prevRoles => {
+        if (prevRoles.includes('Admin')) {
+          return ['Manager', 'Staff'];
+        }
+        return prevRoles;
+      });
+      // Reset selectedRole if it was Admin
+      setSelectedRole(prevRole => {
+        if (prevRole === 'Admin') {
+          return '';
+        }
+        return prevRole;
+      });
+    }
+  }, [phone]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -117,9 +158,9 @@ const LoginPage = () => {
                 aria-label="Select role"
               >
                 <option value="">Select Role *</option>
-                <option value="Admin">Admin</option>
-                <option value="Manager">Manager</option>
-                <option value="Staff">Staff</option>
+                {availableRoles.map((role) => (
+                  <option key={role} value={role}>{role}</option>
+                ))}
               </select>
               <i className="fas fa-chevron-down absolute right-4 sm:right-5 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none"></i>
             </div>

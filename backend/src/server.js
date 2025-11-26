@@ -116,7 +116,6 @@ if (fs.existsSync(buildPath)) {
     etag: true,
     lastModified: true
   }));
-  console.log('✓ Static files will be served from:', buildPath);
 } else {
   console.warn('⚠ Frontend build directory not found:', buildPath);
   console.warn('⚠ Please run "npm run build" in the frontend directory');
@@ -149,20 +148,16 @@ async function startServer() {
   try {
     // Test database connection
     await pool.query('SELECT NOW()');
-    console.log('✓ Database connected');
 
     // Test Redis connection (non-blocking - app can run without Redis)
     try {
       await redisClient.ping();
-      console.log('✓ Redis connected');
     } catch (redisError) {
       console.warn('⚠ Redis connection failed, continuing without Redis:', redisError.message);
       console.warn('⚠ Some features may be limited');
     }
 
     app.listen(PORT, () => {
-      console.log(`✓ Server running on port ${PORT}`);
-      console.log(`✓ Environment: ${process.env.NODE_ENV}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
@@ -174,10 +169,8 @@ startServer();
 
 // Graceful shutdown
 async function gracefulShutdown(signal) {
-  console.log(`${signal} received, shutting down gracefully...`);
   try {
     await pool.end();
-    console.log('✓ Database connection closed');
   } catch (error) {
     console.error('Error closing database connection:', error);
   }
@@ -185,7 +178,6 @@ async function gracefulShutdown(signal) {
   try {
     if (redisClient.isOpen) {
       await redisClient.quit();
-      console.log('✓ Redis connection closed');
     }
   } catch (error) {
     console.error('Error closing Redis connection:', error);

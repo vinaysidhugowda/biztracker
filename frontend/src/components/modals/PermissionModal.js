@@ -76,8 +76,20 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
       setAvailablePermissions(formattedAvailablePermissions);
       setPermissions(formattedPermissions);
     } catch (error) {
-      setError(error.response?.data?.error || 'Failed to load permissions');
       console.error('Error fetching permissions:', error);
+      let errorMessage = 'Failed to load permissions';
+      if (error.response) {
+        if (error.response.status === 401) {
+          errorMessage = 'Your session has expired. Please log in again.';
+        } else if (error.response.status === 403) {
+          errorMessage = 'You do not have permission to view role permissions.';
+        } else if (error.response.data?.error) {
+          errorMessage = error.response.data.error;
+        }
+      } else if (error.message) {
+        errorMessage = `Network error: ${error.message}`;
+      }
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -111,10 +123,37 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
     setSaving(true);
     setError('');
 
+    // Validate permissions object
+    if (!permissions || typeof permissions !== 'object') {
+      setError('Invalid permissions data');
+      setSaving(false);
+      return;
+    }
+
+    // Validate that permissions is an object with arrays
+    const isValid = Object.keys(permissions).every(module => 
+      Array.isArray(permissions[module])
+    );
+
+    if (!isValid) {
+      setError('Permissions must be arrays for each module');
+      setSaving(false);
+      return;
+    }
+
     try {
-      const response = await axios.put(`${API_URL}/roles/${role.id}/permissions`, {
-        permissions
-      });
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setError('You are not authenticated. Please log in again.');
+        setSaving(false);
+        return;
+      }
+
+      const response = await axios.put(
+        `${API_URL}/roles/${role.id}/permissions`,
+        { permissions },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
       
       // Wait for the update callback to complete before closing
       if (onUpdate) {
@@ -126,19 +165,35 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
       
       onClose();
     } catch (error) {
-      const errorMessage = error.response?.data?.error || 
-                          error.response?.data?.message ||
-                          (error.response?.data?.errors ? JSON.stringify(error.response.data.errors) : null) ||
-                          error.message ||
-                          'Failed to save permissions';
-      
-      setError(errorMessage);
       console.error('[PERMISSION MODAL] Error saving permissions:', {
         error,
         response: error.response?.data,
         status: error.response?.status,
         statusText: error.response?.statusText
       });
+
+      let errorMessage = 'Failed to save permissions';
+      if (error.response) {
+        if (error.response.status === 401) {
+          errorMessage = 'Your session has expired. Please log in again.';
+        } else if (error.response.status === 403) {
+          errorMessage = 'You do not have permission to modify role permissions.';
+        } else if (error.response.status === 404) {
+          errorMessage = 'Role not found.';
+        } else if (error.response.data?.error) {
+          errorMessage = error.response.data.error;
+        } else if (error.response.data?.message) {
+          errorMessage = error.response.data.message;
+        } else if (error.response.data?.errors) {
+          errorMessage = Array.isArray(error.response.data.errors)
+            ? error.response.data.errors.map(e => e.msg || e.message || JSON.stringify(e)).join(', ')
+            : JSON.stringify(error.response.data.errors);
+        }
+      } else if (error.message) {
+        errorMessage = `Network error: ${error.message}`;
+      }
+      
+      setError(errorMessage);
     } finally {
       setSaving(false);
     }
@@ -196,7 +251,8 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                   <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-600 hover:text-primary transition-colors">
                     <input
                       type="checkbox"
-                      checked={permissions.daily_business.length === getAllPermissions('daily_business').length}
+                      checked={getAllPermissions('daily_business').length > 0 && 
+                               permissions.daily_business.length === getAllPermissions('daily_business').length}
                       onChange={(e) => handleModuleSelectAll('daily_business', getAllPermissions('daily_business'), e.target.checked)}
                       className="w-4 h-4 text-primary rounded focus:ring-2 focus:ring-primary"
                     />
@@ -236,7 +292,8 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                   <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-600 hover:text-green-600 transition-colors">
                     <input
                       type="checkbox"
-                      checked={permissions.stock_check.length === getAllPermissions('stock_check').length}
+                      checked={getAllPermissions('stock_check').length > 0 && 
+                               permissions.stock_check.length === getAllPermissions('stock_check').length}
                       onChange={(e) => handleModuleSelectAll('stock_check', getAllPermissions('stock_check'), e.target.checked)}
                       className="w-4 h-4 text-green-600 rounded focus:ring-2 focus:ring-green-600"
                     />
@@ -276,7 +333,8 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                   <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-600 hover:text-yellow-600 transition-colors">
                     <input
                       type="checkbox"
-                      checked={permissions.liter_statement.length === getAllPermissions('liter_statement').length}
+                      checked={getAllPermissions('liter_statement').length > 0 && 
+                               permissions.liter_statement.length === getAllPermissions('liter_statement').length}
                       onChange={(e) => handleModuleSelectAll('liter_statement', getAllPermissions('liter_statement'), e.target.checked)}
                       className="w-4 h-4 text-yellow-600 rounded focus:ring-2 focus:ring-yellow-600"
                     />

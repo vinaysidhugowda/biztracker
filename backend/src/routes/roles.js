@@ -135,7 +135,6 @@ router.put('/:roleId/permissions',
       const { roleId } = req.params;
       const { permissions } = req.body;
 
-      console.log(`[UPDATE PERMISSIONS] Role ID: ${roleId}, Permissions received:`, JSON.stringify(permissions));
 
       // Validate permissions object structure
       if (!permissions || typeof permissions !== 'object') {
@@ -166,15 +165,16 @@ router.put('/:roleId/permissions',
       const permissionNames = [];
       Object.keys(permissions).forEach(module => {
         if (Array.isArray(permissions[module])) {
-          permissionNames.push(...permissions[module]);
+          // Validate each permission name is a string
+          permissions[module].forEach(perm => {
+            if (typeof perm === 'string' && perm.trim().length > 0) {
+              permissionNames.push(perm.trim());
+            }
+          });
         }
       });
 
-      console.log(`[UPDATE PERMISSIONS] Flattened permission names:`, permissionNames);
-
-      if (permissionNames.length === 0) {
-        console.log(`[UPDATE PERMISSIONS] No permissions provided, will remove all permissions for role ${roleId}`);
-      }
+      // Allow empty permissions (role with no permissions is valid)
 
       // Get permission IDs for the provided permission names
       const permissionIdsResult = await pool.query(
@@ -186,7 +186,6 @@ router.put('/:roleId/permissions',
       );
 
       const permissionIds = permissionIdsResult.rows.map(p => p.id);
-      console.log(`[UPDATE PERMISSIONS] Found ${permissionIds.length} permission IDs:`, permissionIds);
 
       // Check if all requested permissions were found
       if (permissionNames.length > 0 && permissionIds.length !== permissionNames.length) {
@@ -194,6 +193,9 @@ router.put('/:roleId/permissions',
         const missingNames = permissionNames.filter(name => !foundNames.includes(name));
         if (missingNames.length > 0) {
           console.warn(`[UPDATE PERMISSIONS] Some permissions not found:`, missingNames);
+          return res.status(400).json({ 
+            error: `Invalid permission names: ${missingNames.join(', ')}. These permissions do not exist.` 
+          });
         }
       }
 
@@ -208,7 +210,6 @@ router.put('/:roleId/permissions',
           'DELETE FROM role_permissions WHERE role_id = $1',
           [roleId]
         );
-        console.log(`[UPDATE PERMISSIONS] Deleted ${deleteResult.rowCount} existing permissions`);
 
         // Add new permissions
         if (permissionIds.length > 0) {
@@ -218,27 +219,22 @@ router.put('/:roleId/permissions',
           ).join(', ');
           const params = [roleId, ...permissionIds];
           
-          console.log(`[UPDATE PERMISSIONS] About to insert ${permissionIds.length} permissions with placeholders:`, placeholders.substring(0, 100));
           
           const insertResult = await client.query(
             `INSERT INTO role_permissions (role_id, permission_id)
              VALUES ${placeholders}`,
             params
           );
-          console.log(`[UPDATE PERMISSIONS] Inserted ${insertResult.rowCount} new permissions`);
           
           // Verify insert by checking count
           const verifyResult = await client.query(
             'SELECT COUNT(*) as count FROM role_permissions WHERE role_id = $1',
             [roleId]
           );
-          console.log(`[UPDATE PERMISSIONS] Verification: Total permissions for role ${roleId} after insert: ${verifyResult.rows[0].count}`);
         } else {
-          console.log(`[UPDATE PERMISSIONS] No permissions to insert (all permissions removed)`);
         }
 
         await client.query('COMMIT');
-        console.log(`[UPDATE PERMISSIONS] Transaction committed successfully`);
       } catch (error) {
         await client.query('ROLLBACK');
         console.error(`[UPDATE PERMISSIONS] Transaction error, rolling back:`, error);
@@ -268,8 +264,6 @@ router.put('/:roleId/permissions',
         permissionsByModule[perm.module].push(perm.name);
       });
 
-      console.log(`[UPDATE PERMISSIONS] Successfully updated permissions for role ${role.name}:`, permissionsByModule);
-      console.log(`[UPDATE PERMISSIONS] Total permissions found: ${updatedPermissionsResult.rows.length}`);
 
       res.json({
         message: 'Permissions updated successfully',

@@ -19,15 +19,12 @@ redisClient.on('error', (err) => {
 });
 
 redisClient.on('connect', () => {
-  console.log('Redis Client Connected');
 });
 
 redisClient.on('ready', () => {
-  console.log('Redis Client Ready');
 });
 
 redisClient.on('reconnecting', () => {
-  console.log('Redis Client Reconnecting...');
 });
 
 // Connect with better error handling

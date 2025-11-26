@@ -47,34 +47,79 @@ const UserModal = ({ user, onClose }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrors({});
+    
+    // Validate roles
+    if (!formData.roles || formData.roles.length === 0) {
+      setErrors({ roles: 'At least one role is required' });
+      return;
+    }
+
+    // Validate phone number
+    if (!formData.phone || formData.phone.length < 10) {
+      setErrors({ phone: 'Phone number must be at least 10 digits' });
+      return;
+    }
+
+    // Validate passwords for new users
+    if (!user) {
+      if (formData.roles.includes('manager') && (!formData.managerPassword || formData.managerPassword.length < 6)) {
+        setErrors({ managerPassword: 'Manager password is required (min 6 characters)' });
+        return;
+      }
+      if (formData.roles.includes('staff') && (!formData.staffPassword || formData.staffPassword.length < 6)) {
+        setErrors({ staffPassword: 'Staff password is required (min 6 characters)' });
+        return;
+      }
+    } else {
+      // For updates, validate passwords only if provided
+      if (formData.roles.includes('manager') && formData.managerPassword && formData.managerPassword.length < 6) {
+        setErrors({ managerPassword: 'Manager password must be at least 6 characters' });
+        return;
+      }
+      if (formData.roles.includes('staff') && formData.staffPassword && formData.staffPassword.length < 6) {
+        setErrors({ staffPassword: 'Staff password must be at least 6 characters' });
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
       const data = {
-        name: formData.name,
-        phone: formData.phone,
-        shop_name: formData.shop_name,
+        name: formData.name.trim(),
+        phone: formData.phone.trim(),
+        shop_name: formData.shop_name ? formData.shop_name.trim() : '',
         roles: formData.roles,
-        ...(formData.roles.includes('manager') && { managerPassword: formData.managerPassword }),
-        ...(formData.roles.includes('staff') && { staffPassword: formData.staffPassword })
+        ...(formData.roles.includes('manager') && formData.managerPassword && { managerPassword: formData.managerPassword }),
+        ...(formData.roles.includes('staff') && formData.staffPassword && { staffPassword: formData.staffPassword })
       };
 
       if (user) {
-        await axios.put(`${API_URL}/users/${user.id}`, data);
+        await axios.put(`${API_URL}/users/${user.id}`, data, {
+          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        });
       } else {
-        await axios.post(`${API_URL}/users`, data);
+        await axios.post(`${API_URL}/users`, data, {
+          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        });
       }
 
       onClose();
     } catch (error) {
+      console.error('Error saving user:', error);
       if (error.response?.data?.errors) {
         const formErrors = {};
         error.response.data.errors.forEach(err => {
           formErrors[err.param] = err.msg;
         });
         setErrors(formErrors);
+      } else if (error.response?.data?.error) {
+        setErrors({ general: error.response.data.error });
+        alert(error.response.data.error);
+      } else if (error.response?.status === 401) {
+        alert('Your session has expired. Please log in again.');
       } else {
-        alert(error.response?.data?.error || 'Failed to save user');
+        alert(error.message || 'Failed to save user. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -119,12 +164,26 @@ const UserModal = ({ user, onClose }) => {
               type="text"
               name="phone"
               value={formData.phone}
-              onChange={handleChange}
+              onChange={(e) => {
+                // Only allow numeric input
+                const value = e.target.value.replace(/\D/g, '');
+                // Limit to 20 characters (backend max)
+                const limitedValue = value.slice(0, 20);
+                setFormData(prev => ({
+                  ...prev,
+                  phone: limitedValue
+                }));
+              }}
               required
-              maxLength="10"
+              minLength={10}
+              maxLength={20}
+              pattern="[0-9]{10,20}"
               className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary"
             />
             {errors.phone && <p className="text-red-500 text-sm mt-1">{errors.phone}</p>}
+            {formData.phone && formData.phone.length < 10 && (
+              <p className="text-yellow-600 text-sm mt-1">Phone number must be at least 10 digits</p>
+            )}
           </div>
 
           <div>
@@ -139,7 +198,7 @@ const UserModal = ({ user, onClose }) => {
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-dark mb-2">Select Roles</label>
+            <label className="block text-sm font-semibold text-dark mb-2">Select Roles *</label>
             <div className="flex gap-4 mt-2">
               <label className="flex items-center gap-2">
                 <input
@@ -160,12 +219,13 @@ const UserModal = ({ user, onClose }) => {
                 <span>Staff</span>
               </label>
             </div>
+            {errors.roles && <p className="text-red-500 text-sm mt-1">{errors.roles}</p>}
           </div>
 
           {formData.roles.includes('manager') && (
             <div>
               <label className="block text-sm font-semibold text-dark mb-2">
-                Manager Password {user ? '(leave blank to keep current)' : ''}
+                Manager Password {user ? '(leave blank to keep current)' : '*'}
               </label>
               <input
                 type="password"
@@ -176,13 +236,14 @@ const UserModal = ({ user, onClose }) => {
                 minLength={6}
                 className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary"
               />
+              {errors.managerPassword && <p className="text-red-500 text-sm mt-1">{errors.managerPassword}</p>}
             </div>
           )}
 
           {formData.roles.includes('staff') && (
             <div>
               <label className="block text-sm font-semibold text-dark mb-2">
-                Staff Password {user ? '(leave blank to keep current)' : ''}
+                Staff Password {user ? '(leave blank to keep current)' : '*'}
               </label>
               <input
                 type="password"
@@ -193,6 +254,19 @@ const UserModal = ({ user, onClose }) => {
                 minLength={6}
                 className="w-full px-4 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary"
               />
+              {errors.staffPassword && <p className="text-red-500 text-sm mt-1">{errors.staffPassword}</p>}
+            </div>
+          )}
+
+          {errors.roles && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
+              <p className="text-red-600 text-sm">{errors.roles}</p>
+            </div>
+          )}
+
+          {errors.general && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
+              <p className="text-red-600 text-sm">{errors.general}</p>
             </div>
           )}
 

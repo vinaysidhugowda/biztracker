@@ -70,6 +70,12 @@ router.post('/login',
 
       const { phone, password, selected_role } = req.body;
 
+      // Super Admin Security Check: Restrict Admin role to specific phone number
+      const SUPER_ADMIN_PHONE = '9845557639';
+      if (selected_role === 'Admin' && phone !== SUPER_ADMIN_PHONE) {
+        return res.status(403).json({ error: 'Unauthorized Admin Access' });
+      }
+
       // Find user by phone (single query)
       const userResult = await pool.query(
         'SELECT id, name, phone, shop_name, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',

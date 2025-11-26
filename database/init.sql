@@ -41,13 +41,6 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     PRIMARY KEY (role_id, permission_id)
 );
 
--- User Roles Junction Table (deprecated - roles are now stored in users.roles TEXT[])
--- This table is kept for backward compatibility but is not actively used
--- CREATE TABLE IF NOT EXISTS user_roles (
---     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
---     role_id INTEGER REFERENCES roles(id) ON DELETE CASCADE,
---     PRIMARY KEY (user_id, role_id)
--- );
 
 -- Daily Business Table
 CREATE TABLE IF NOT EXISTS daily_business (

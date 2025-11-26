@@ -27,6 +27,10 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const [categories, setCategories] = useState([]);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
+  
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 5;
 
   // Stock check form state
   const [activeCategory, setActiveCategory] = useState(null);
@@ -46,6 +50,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   useEffect(() => {
     if (view === 'list') {
       loadRecords();
+      setCurrentPage(1); // Reset to first page when switching to list view
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
@@ -124,12 +129,21 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const loadRecords = async () => {
     try {
       const token = localStorage.getItem('token');
+      if (!token) {
+        console.error('No authentication token found');
+        return;
+      }
       const response = await axios.get(`${API_URL}/stock/check-records`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setRecords(response.data.records || []);
     } catch (error) {
       console.error('Error loading records:', error);
+      if (error.response && error.response.status === 401) {
+        alert('Your session has expired. Please log in again.');
+      } else {
+        alert('Failed to load stock check records. Please try again.');
+      }
     }
   };
 
@@ -209,6 +223,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     try {
       setTemplateLoading(true);
       const token = localStorage.getItem('token');
+      if (!token) {
+        alert('You are not authenticated. Please log in again.');
+        return;
+      }
+
       const response = await axios.get(`${API_URL}/stock/check-template`, {
         headers: { Authorization: `Bearer ${token}` },
         params: { checkDate: targetDate }
@@ -235,7 +254,18 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       setMissingCategoryIds([]);
       setNeedsSetup(false);
       setPreviousRecordDate(null);
-      alert('Failed to load stock template. Please add brands manually.');
+      
+      let errorMessage = 'Failed to load stock template. Please add brands manually.';
+      if (error.response) {
+        if (error.response.status === 401) {
+          errorMessage = 'Your session has expired. Please log in again.';
+        } else if (error.response.data && error.response.data.error) {
+          errorMessage = error.response.data.error;
+        }
+      } else if (error.message) {
+        errorMessage = `Network error: ${error.message}`;
+      }
+      alert(errorMessage);
     } finally {
       setTemplateLoading(false);
     }
@@ -406,19 +436,51 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     
     try {
       const token = localStorage.getItem('token');
+      if (!token) {
+        alert('You are not authenticated. Please log in again.');
+        return;
+      }
       await axios.delete(`${API_URL}/stock/check-records/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       loadRecords();
     } catch (error) {
       console.error('Error deleting record:', error);
-      alert('Failed to delete record');
+      let errorMessage = 'Failed to delete record';
+      if (error.response) {
+        if (error.response.status === 401) {
+          errorMessage = 'Your session has expired. Please log in again.';
+        } else if (error.response.status === 403) {
+          errorMessage = 'You do not have permission to delete this record.';
+        } else if (error.response.status === 404) {
+          errorMessage = 'Record not found.';
+        } else if (error.response.data && error.response.data.error) {
+          errorMessage = error.response.data.error;
+        }
+      }
+      alert(errorMessage);
     }
   };
 
   const saveStockCheck = async () => {
     if (!checkDate) {
       alert('Please select a stock check date.');
+      return;
+    }
+
+    // Validate date format
+    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateRegex.test(checkDate)) {
+      alert('Please select a valid stock check date.');
+      return;
+    }
+
+    // Validate date is not in the future
+    const selectedDate = new Date(checkDate);
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    if (selectedDate > today) {
+      alert('Stock check date cannot be in the future.');
       return;
     }
 
@@ -662,10 +724,20 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         }
       } else if (['openingBalance', 'purchase', 'sales'].includes(field)) {
         const parsed = parseInt(value, 10);
-        brand[field] = Number.isNaN(parsed) ? '' : parsed;
+        // Ensure non-negative integers
+        if (Number.isNaN(parsed) || parsed < 0) {
+          brand[field] = '';
+        } else {
+          brand[field] = parsed;
+        }
       } else if (['invoicePrice', 'mrpPrice', 'sellingPrice'].includes(field)) {
-        const parsed = parseFloat(value);
-        brand[field] = Number.isNaN(parsed) ? '' : parseFloat(parsed.toFixed(2));
+        const parsed = typeof value === 'number' ? value : parseFloat(value);
+        // Ensure non-negative numbers
+        if (Number.isNaN(parsed) || parsed < 0) {
+          brand[field] = '';
+        } else {
+          brand[field] = parseFloat(parsed.toFixed(2));
+        }
       } else {
         brand[field] = value;
       }
@@ -833,6 +905,12 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     
     return totals;
   };
+
+  // Pagination calculations
+  const totalPages = Math.ceil(records.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedRecords = records.slice(startIndex, endIndex);
 
   const printRecord = async (id) => {
     try {
@@ -1182,115 +1260,210 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 No stock check records found. Click "Create Stock Check" to add your first record.
               </div>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
-                <thead>
-                  <tr>
-                    <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>S.No</th>
-                    <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Date</th>
-                    {categoryOrder.map(cat => (
-                      <th key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>{cat}</th>
-                    ))}
-                    <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Total</th>
-                    <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((record, index) => {
-                    const categoryTotals = getRecordCategoryTotals(record);
-                    const recordTotal = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
-                    return (
-                      <tr key={record.id} id={`record-${record.id}`}>
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{index + 1}</td>
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{formatDate(record.check_date)}</td>
-                        {categoryOrder.map(cat => (
-                          <td key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{categoryTotals[cat]}</td>
-                        ))}
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', fontWeight: 'bold' }}>{recordTotal}</td>
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            {hasPermission('stock_check', 'view') && (
-                              <button
-                                onClick={() => viewRecord(record.id)}
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  border: 'none',
-                                  color: 'white',
-                                  fontSize: '12px',
-                                  cursor: 'pointer',
-                                  background: '#3b82f6',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                              >
-                                <i className="fas fa-eye"></i> View
-                              </button>
-                            )}
-                            {hasPermission('stock_check', 'edit') && (
-                              <button
-                                onClick={() => editRecord(record.id)}
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  border: 'none',
-                                  color: 'white',
-                                  fontSize: '12px',
-                                  cursor: 'pointer',
-                                  background: '#10b981',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                              >
-                                <i className="fas fa-edit"></i> Edit
-                              </button>
-                            )}
-                            {hasPermission('stock_check', 'delete') && (
-                              <button
-                                onClick={() => deleteRecord(record.id)}
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  border: 'none',
-                                  color: 'white',
-                                  fontSize: '12px',
-                                  cursor: 'pointer',
-                                  background: '#ef4444',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                              >
-                                <i className="fas fa-trash"></i> Delete
-                              </button>
-                            )}
-                            {hasPermission('stock_check', 'view') && (
-                              <button
-                                onClick={() => printRecord(record.id)}
-                                style={{
-                                  padding: '6px 10px',
-                                  borderRadius: '6px',
-                                  border: 'none',
-                                  color: 'white',
-                                  fontSize: '12px',
-                                  cursor: 'pointer',
-                                  background: '#8b5cf6',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                              >
-                                <i className="fas fa-file-pdf"></i> PDF
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <>
+                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>S.No</th>
+                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Date</th>
+                      {categoryOrder.map(cat => (
+                        <th key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>{cat}</th>
+                      ))}
+                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Total</th>
+                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedRecords.map((record, index) => {
+                      const categoryTotals = getRecordCategoryTotals(record);
+                      const recordTotal = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
+                      const serialNumber = startIndex + index + 1;
+                      return (
+                        <tr key={record.id} id={`record-${record.id}`}>
+                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{serialNumber}</td>
+                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{formatDate(record.check_date)}</td>
+                          {categoryOrder.map(cat => (
+                            <td key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{categoryTotals[cat]}</td>
+                          ))}
+                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', fontWeight: 'bold' }}>{recordTotal}</td>
+                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              {hasPermission('stock_check', 'view') && (
+                                <button
+                                  onClick={() => viewRecord(record.id)}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    color: 'white',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    background: '#3b82f6',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <i className="fas fa-eye"></i> View
+                                </button>
+                              )}
+                              {hasPermission('stock_check', 'edit') && (
+                                <button
+                                  onClick={() => editRecord(record.id)}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    color: 'white',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    background: '#10b981',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <i className="fas fa-edit"></i> Edit
+                                </button>
+                              )}
+                              {hasPermission('stock_check', 'delete') && (
+                                <button
+                                  onClick={() => deleteRecord(record.id)}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    color: 'white',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    background: '#ef4444',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <i className="fas fa-trash"></i> Delete
+                                </button>
+                              )}
+                              {hasPermission('stock_check', 'view') && (
+                                <button
+                                  onClick={() => printRecord(record.id)}
+                                  style={{
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    color: 'white',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    background: '#8b5cf6',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <i className="fas fa-file-pdf"></i> PDF
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                
+                {/* Pagination Controls */}
+                {totalPages > 1 && (
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: '8px',
+                    marginTop: '20px',
+                    padding: '15px',
+                    background: '#f8fafc',
+                    borderRadius: '8px'
+                  }}>
+                    <button
+                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                      disabled={currentPage === 1}
+                      style={{
+                        padding: '8px 16px',
+                        borderRadius: '6px',
+                        border: '1px solid #e6e9ef',
+                        background: currentPage === 1 ? '#f1f5f9' : '#ffffff',
+                        color: currentPage === 1 ? '#94a3b8' : '#334155',
+                        cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                        fontSize: '14px',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s'
+                      }}
+                    >
+                      <i className="fas fa-chevron-left"></i> Previous
+                    </button>
+                    
+                    <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                      {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+                        <button
+                          key={page}
+                          onClick={() => setCurrentPage(page)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '6px',
+                            border: '1px solid #e6e9ef',
+                            background: currentPage === page ? 'linear-gradient(90deg, #6a11cb, #2575fc)' : '#ffffff',
+                            color: currentPage === page ? '#ffffff' : '#334155',
+                            cursor: 'pointer',
+                            fontSize: '14px',
+                            fontWeight: currentPage === page ? 700 : 600,
+                            minWidth: '40px',
+                            transition: 'all 0.2s'
+                          }}
+                        >
+                          {page}
+                        </button>
+                      ))}
+                    </div>
+                    
+                    <button
+                      onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                      disabled={currentPage === totalPages}
+                      style={{
+                        padding: '8px 16px',
+                        borderRadius: '6px',
+                        border: '1px solid #e6e9ef',
+                        background: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
+                        color: currentPage === totalPages ? '#94a3b8' : '#334155',
+                        cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                        fontSize: '14px',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s'
+                      }}
+                    >
+                      Next <i className="fas fa-chevron-right"></i>
+                    </button>
+                    
+                    <div style={{
+                      marginLeft: '16px',
+                      padding: '6px 12px',
+                      background: '#ffffff',
+                      borderRadius: '6px',
+                      border: '1px solid #e6e9ef',
+                      fontSize: '13px',
+                      color: '#64748b',
+                      fontWeight: 600
+                    }}>
+                      Page {currentPage} of {totalPages}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1563,7 +1736,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Invoice Price</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>MRP Price</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Selling Price</th>
-                  {!isViewMode && hasPermission('stock_check', 'edit') && (
+                  {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                     <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Actions</th>
                   )}
                 </tr>
@@ -1572,7 +1745,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 {filteredBrands.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={isViewMode ? 11 : (hasPermission('stock_check', 'edit') ? 12 : 11)}
+                      colSpan={isViewMode ? 11 : (currentRecordId ? (hasPermission('stock_check', 'edit') ? 12 : 11) : (hasPermission('stock_check', 'create') ? 12 : 11))}
                       style={{ textAlign: 'center', padding: '32px', color: '#777', fontSize: '12px' }}
                     >
                       {searchTerm ? 'No brands match your search.' : 'No brands found. Use + Add Brand to add.'}
@@ -1637,7 +1810,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           type="number"
                           min="0"
                           value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'openingBalance', e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || val === '-') {
+                              updateBrandField(activeCategoryName, idx, 'openingBalance', val === '-' ? '' : val);
+                            } else {
+                              const parsed = parseInt(val, 10);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'openingBalance', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1667,7 +1850,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           type="number"
                           min="0"
                           value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'purchase', e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || val === '-') {
+                              updateBrandField(activeCategoryName, idx, 'purchase', val === '-' ? '' : val);
+                            } else {
+                              const parsed = parseInt(val, 10);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'purchase', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1700,7 +1893,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           type="number"
                           min="0"
                           value={brand.sales === 0 || brand.sales === null || brand.sales === undefined ? '' : brand.sales}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'sales', e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || val === '-') {
+                              updateBrandField(activeCategoryName, idx, 'sales', val === '-' ? '' : val);
+                            } else {
+                              const parsed = parseInt(val, 10);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'sales', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1734,7 +1937,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           min="0"
                           step="0.01"
                           value={brand.invoicePrice === 0 || brand.invoicePrice === null || brand.invoicePrice === undefined ? '' : brand.invoicePrice}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'invoicePrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              updateBrandField(activeCategoryName, idx, 'invoicePrice', '');
+                            } else {
+                              const parsed = parseFloat(val);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'invoicePrice', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1765,7 +1978,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           min="0"
                           step="0.01"
                           value={brand.mrpPrice === 0 || brand.mrpPrice === null || brand.mrpPrice === undefined ? '' : brand.mrpPrice}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'mrpPrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              updateBrandField(activeCategoryName, idx, 'mrpPrice', '');
+                            } else {
+                              const parsed = parseFloat(val);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'mrpPrice', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1796,7 +2019,17 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           min="0"
                           step="0.01"
                           value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'sellingPrice', e.target.value === '' ? '' : parseFloat(e.target.value))}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              updateBrandField(activeCategoryName, idx, 'sellingPrice', '');
+                            } else {
+                              const parsed = parseFloat(val);
+                              if (!Number.isNaN(parsed) && parsed >= 0) {
+                                updateBrandField(activeCategoryName, idx, 'sellingPrice', parsed);
+                              }
+                            }
+                          }}
                           readOnly={isViewMode}
                           placeholder=""
                           className={!isViewMode ? 'excel-input' : ''}
@@ -1821,7 +2054,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
-                      {!isViewMode && hasPermission('stock_check', 'edit') && (
+                      {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                           <button
                             onClick={() => removeBrand(activeCategoryName, idx)}

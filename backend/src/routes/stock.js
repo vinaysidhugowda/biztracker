@@ -1013,14 +1013,22 @@ router.post('/check-records',
         status = 'Completed'
       } = req.body;
 
-       const existingRecord = await pool.query(
-         'SELECT id FROM stock_check_records WHERE user_id = $1 AND check_date = $2',
-         [req.user.id, check_date]
-       );
+      // Validate date is not in the future
+      const checkDateObj = new Date(check_date);
+      const today = new Date();
+      today.setHours(23, 59, 59, 999);
+      if (checkDateObj > today) {
+        return res.status(400).json({ error: 'Stock check date cannot be in the future' });
+      }
 
-       if (existingRecord.rows.length > 0) {
-         return res.status(400).json({ error: 'Stock check already exists for this date' });
-       }
+      const existingRecord = await pool.query(
+        'SELECT id FROM stock_check_records WHERE user_id = $1 AND check_date = $2',
+        [req.user.id, check_date]
+      );
+
+      if (existingRecord.rows.length > 0) {
+        return res.status(400).json({ error: 'Stock check already exists for this date' });
+      }
 
       const { normalizedData, totalCategories, totalBottles } = prepareStockPayload(stock_data);
 
@@ -1082,7 +1090,7 @@ router.put('/check-records/:id',
 
       // Check if record exists and verify permission
       const existingResult = await pool.query(
-        'SELECT user_id FROM stock_check_records WHERE id = $1',
+        'SELECT user_id, check_date FROM stock_check_records WHERE id = $1',
         [id]
       );
 
@@ -1096,6 +1104,28 @@ router.put('/check-records/:id',
       
       if (!userIsAdmin && record.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
+      }
+
+      // Validate date is not in the future if check_date is being updated
+      if (check_date !== undefined) {
+        const checkDateObj = new Date(check_date);
+        const today = new Date();
+        today.setHours(23, 59, 59, 999);
+        if (checkDateObj > today) {
+          return res.status(400).json({ error: 'Stock check date cannot be in the future' });
+        }
+
+        // Check for duplicate date if check_date is being updated
+        if (check_date !== record.check_date) {
+          const duplicateCheck = await pool.query(
+            'SELECT id FROM stock_check_records WHERE user_id = $1 AND check_date = $2 AND id != $3',
+            [req.user.id, check_date, id]
+          );
+
+          if (duplicateCheck.rows.length > 0) {
+            return res.status(400).json({ error: 'Stock check already exists for this date' });
+          }
+        }
       }
 
       const updates = [];
