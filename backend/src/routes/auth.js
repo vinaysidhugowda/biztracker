@@ -180,6 +180,103 @@ router.post('/login',
   }
 );
 
+// Change password for the currently authenticated role
+router.post('/change-password',
+  authenticate,
+  [
+    body('currentPassword').trim().notEmpty().withMessage('Current password is required'),
+    body('newPassword').trim().isLength({ min: 6 }).withMessage('New password must be at least 6 characters'),
+    body('confirmPassword').trim().custom((value, { req }) => value === req.body.newPassword).withMessage('Confirm password must match new password')
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { currentPassword, newPassword } = req.body;
+      const currentRole = req.user?.currentRole;
+
+      if (!currentRole) {
+        return res.status(400).json({ error: 'Current role information missing. Please log in again.' });
+      }
+
+      const roleColumnMap = {
+        Admin: 'admin_password_hash',
+        Manager: 'manager_password_hash',
+        Staff: 'staff_password_hash'
+      };
+
+      const passwordColumn = roleColumnMap[currentRole];
+
+      if (!passwordColumn) {
+        return res.status(400).json({ error: 'Unsupported role for password change' });
+      }
+
+      const userResult = await pool.query(
+        `SELECT ${passwordColumn} FROM users WHERE id = $1`,
+        [req.user.id]
+      );
+
+      if (userResult.rows.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+
+      const storedHash = userResult.rows[0][passwordColumn];
+
+      if (!storedHash) {
+        return res.status(400).json({ error: `${currentRole} password not configured for this account` });
+      }
+
+      const isMatch = await bcrypt.compare(currentPassword, storedHash);
+      if (!isMatch) {
+        return res.status(401).json({ error: 'Current password is incorrect' });
+      }
+
+      if (currentPassword === newPassword) {
+        return res.status(400).json({ error: 'New password must be different from current password' });
+      }
+
+      const newHash = await bcrypt.hash(newPassword, 10);
+
+      await pool.query(
+        `UPDATE users SET ${passwordColumn} = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        [newHash, req.user.id]
+      );
+
+      const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
+      if (token) {
+        const decoded = jwt.decode(token);
+        if (decoded?.exp) {
+          const ttl = decoded.exp - Math.floor(Date.now() / 1000);
+          if (ttl > 0) {
+            await redisClient.setEx(`blacklist:${token}`, ttl, '1');
+          }
+        }
+      }
+
+      await redisClient.del(`session:${req.user.id}`);
+
+      await pool.query(
+        'INSERT INTO activity_logs (user_id, action, module, details, ip_address, user_agent) VALUES ($1, $2, $3, $4, $5, $6)',
+        [
+          req.user.id,
+          'CHANGE_PASSWORD',
+          'auth',
+          JSON.stringify({ role: currentRole }),
+          req.ip || req.connection?.remoteAddress,
+          req.get('user-agent')
+        ]
+      );
+
+      res.json({ message: 'Password updated successfully. Please log in again.' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Logout
 router.post('/logout', authenticate, async (req, res, next) => {
   try {

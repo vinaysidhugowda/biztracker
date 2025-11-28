@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import ChangePasswordModal from '../modals/ChangePasswordModal';
 
 const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => {
   const { logout, user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [submenuOpen, setSubmenuOpen] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const menuItems = [
     { id: 'dashboard', icon: 'fas fa-chart-line', label: 'Dashboard', page: 'dashboard' },
@@ -105,19 +108,40 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
         </nav>
 
         <div className="border-t border-gray-200 pt-4">
-          <div className="px-4 py-2 mb-3 text-xs text-gray-500 font-medium">
-            <div className="flex items-center gap-2">
-              <i className="fas fa-user-circle"></i>
-              <span className="truncate">{user?.name || 'User'}</span>
-            </div>
-          </div>
           <button
-            onClick={handleLogout}
-            className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm shadow-sm hover:shadow-lg btn-hover-lift"
+            onClick={() => setUserMenuOpen((prev) => !prev)}
+            className="w-full flex items-center justify-between px-4 py-3.5 rounded-xl bg-gray-50 hover:bg-primary/10 hover:text-primary transition-all duration-300"
           >
-            <i className="fas fa-sign-out-alt mr-3"></i>
-            Logout
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center shadow-md">
+                <i className="fas fa-user text-lg"></i>
+              </div>
+              <div className="text-left">
+                <p className="text-sm font-semibold truncate">{user?.name || 'User'}</p>
+                <p className="text-xs text-gray-500">{isAdmin ? 'Administrator' : (user?.role || 'Member')}</p>
+              </div>
+            </div>
+            <i className={`fas fa-chevron-down text-sm transition-transform duration-300 ${userMenuOpen ? 'rotate-180' : ''}`}></i>
           </button>
+
+          {userMenuOpen && (
+            <div className="mt-4 space-y-3 animate-fade-in">
+              <button
+                onClick={() => setChangePasswordOpen(true)}
+                className="w-full flex items-center px-4 py-3.5 rounded-xl border border-primary/30 text-primary hover:bg-primary/5 transition-all duration-300 font-semibold text-sm shadow-sm btn-hover-lift"
+              >
+                <i className="fas fa-key mr-3"></i>
+                Change Password
+              </button>
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm shadow-sm hover:shadow-lg btn-hover-lift"
+              >
+                <i className="fas fa-sign-out-alt mr-3"></i>
+                Logout
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -185,14 +209,48 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
 
         <div className="border-t border-gray-200 pt-4">
           <button
-            onClick={handleLogout}
-            className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm"
+            onClick={() => setUserMenuOpen((prev) => !prev)}
+            className="w-full flex items-center justify-between px-4 py-3.5 rounded-xl bg-gray-50 hover:bg-primary/10 hover:text-primary transition-all duration-300"
           >
-            <i className="fas fa-sign-out-alt mr-3"></i>
-            Logout
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center shadow-md">
+                <i className="fas fa-user text-base"></i>
+              </div>
+              <div className="text-left">
+                <p className="text-sm font-semibold truncate">{user?.name || 'User'}</p>
+                <p className="text-xs text-gray-500">{isAdmin ? 'Administrator' : (user?.role || 'Member')}</p>
+              </div>
+            </div>
+            <i className={`fas fa-chevron-down text-xs transition-transform duration-300 ${userMenuOpen ? 'rotate-180' : ''}`}></i>
           </button>
+
+          {userMenuOpen && (
+            <div className="mt-4 space-y-3 animate-fade-in">
+              <button
+                onClick={() => {
+                  setChangePasswordOpen(true);
+                  setSidebarOpen(false);
+                }}
+                className="w-full flex items-center px-4 py-3.5 rounded-xl border border-primary/30 text-primary hover:bg-primary/5 transition-all duration-300 font-semibold text-sm"
+              >
+                <i className="fas fa-key mr-3"></i>
+                Change Password
+              </button>
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm"
+              >
+                <i className="fas fa-sign-out-alt mr-3"></i>
+                Logout
+              </button>
+            </div>
+          )}
         </div>
       </aside>
+      <ChangePasswordModal
+        isOpen={changePasswordOpen}
+        onClose={() => setChangePasswordOpen(false)}
+      />
     </>
   );
 };
