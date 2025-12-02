@@ -128,9 +128,12 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   const loadRecords = async () => {
     try {
+      setLoading(true);
       const token = localStorage.getItem('token');
       if (!token) {
         console.error('No authentication token found');
+        alert('You are not authenticated. Please log in again.');
+        setRecords([]);
         return;
       }
       const response = await axios.get(`${API_URL}/stock/check-records`, {
@@ -139,11 +142,24 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       setRecords(response.data.records || []);
     } catch (error) {
       console.error('Error loading records:', error);
-      if (error.response && error.response.status === 401) {
-        alert('Your session has expired. Please log in again.');
+      setRecords([]);
+      if (error.response) {
+        if (error.response.status === 401) {
+          alert('Your session has expired. Please log in again.');
+        } else if (error.response.status === 403) {
+          alert('You do not have permission to view stock check records.');
+        } else if (error.response.data && error.response.data.error) {
+          alert(`Error: ${error.response.data.error}`);
+        } else {
+          alert('Failed to load stock check records. Please try again.');
+        }
+      } else if (error.request) {
+        alert('Network error: Could not connect to server. Please check your connection and try again.');
       } else {
         alert('Failed to load stock check records. Please try again.');
       }
+    } finally {
+      setLoading(false);
     }
   };
 

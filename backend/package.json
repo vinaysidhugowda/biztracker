@@ -7,6 +7,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "migrate": "node src/database/migrate.js",
+    "migrate:user-permissions": "node src/database/migrateUserPermissions.js",
     "import:brands": "node src/database/importBrandsFromCSV.js",
     "seed": "node src/database/seed.js",
     "create-admin": "node src/database/createAdminUserSimple.js",

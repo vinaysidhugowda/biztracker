@@ -5,7 +5,7 @@ import DailyBusinessPage from '../components/pages/DailyBusinessPage';
 import StockCheckPage from '../components/pages/StockCheckPage';
 import LiterStatementPage from '../components/pages/LiterStatementPage';
 import UsersPage from '../components/pages/UsersPage';
-import RolesPage from '../components/pages/RolesPage';
+import CreateUserPage from '../components/pages/CreateUserPage';
 import ReportsPage from '../components/pages/ReportsPage';
 
 const Dashboard = () => {
@@ -13,6 +13,7 @@ const Dashboard = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [navigationParams, setNavigationParams] = useState(null);
   const [hideSidebar, setHideSidebar] = useState(false);
+  const [usersRefreshKey, setUsersRefreshKey] = useState(0);
 
   const handleNavigate = (page, params = null) => {
     setNavigationParams(params);
@@ -51,9 +52,12 @@ const Dashboard = () => {
           onViewChange={(isEntryMode) => setHideSidebar(isEntryMode)}
         />;
       case 'users':
-        return <UsersPage />;
-      case 'roles':
-        return <RolesPage />;
+        return <UsersPage key={usersRefreshKey} onNavigate={handleNavigate} />;
+      case 'create-user':
+        return <CreateUserPage onBack={() => {
+          setUsersRefreshKey(prev => prev + 1);
+          handlePageChange('users');
+        }} />;
       case 'reports':
         return <ReportsPage />;
       default:

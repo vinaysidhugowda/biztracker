@@ -10,11 +10,37 @@ const router = express.Router();
 router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, phone, shop_name, roles, is_active, created_at 
+      `SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at 
        FROM users 
        ORDER BY created_at DESC`
     );
-    res.json({ users: result.rows });
+    
+    // Get permissions for each user
+    const usersWithPermissions = await Promise.all(
+      result.rows.map(async (user) => {
+        const permissionsResult = await pool.query(
+          `SELECT role, module, permissions 
+           FROM user_role_permissions 
+           WHERE user_id = $1`,
+          [user.id]
+        );
+        
+        const permissions = {};
+        permissionsResult.rows.forEach(row => {
+          if (!permissions[row.role]) {
+            permissions[row.role] = {};
+          }
+          permissions[row.role][row.module] = row.permissions;
+        });
+        
+        return {
+          ...user,
+          permissions: permissions
+        };
+      })
+    );
+    
+    res.json({ users: usersWithPermissions });
   } catch (error) {
     next(error);
   }
@@ -24,7 +50,7 @@ router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next
 router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, phone, shop_name, roles, is_active, created_at FROM users WHERE id = $1',
+      'SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at FROM users WHERE id = $1',
       [req.params.id]
     );
 
@@ -32,7 +58,27 @@ router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, n
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json({ user: result.rows[0] });
+    const user = result.rows[0];
+    
+    // Get permissions for the user
+    const permissionsResult = await pool.query(
+      `SELECT role, module, permissions 
+       FROM user_role_permissions 
+       WHERE user_id = $1`,
+      [user.id]
+    );
+    
+    const permissions = {};
+    permissionsResult.rows.forEach(row => {
+      if (!permissions[row.role]) {
+        permissions[row.role] = {};
+      }
+      permissions[row.role][row.module] = row.permissions;
+    });
+    
+    user.permissions = permissions;
+
+    res.json({ user });
   } catch (error) {
     next(error);
   }
@@ -47,9 +93,11 @@ router.post('/',
     body('name').trim().isLength({ min: 1 }).withMessage('Name is required'),
     body('phone').trim().isLength({ min: 10, max: 20 }).withMessage('Invalid phone number'),
     body('shop_name').optional().trim(),
+    body('shop_code').optional().trim(),
     body('roles').isArray().withMessage('Roles must be an array'),
     body('managerPassword').optional().trim(),
-    body('staffPassword').optional().trim()
+    body('staffPassword').optional().trim(),
+    body('permissions').optional().isObject().withMessage('Permissions must be an object')
   ],
   async (req, res, next) => {
     try {
@@ -58,7 +106,7 @@ router.post('/',
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, phone, shop_name, roles, adminPassword, managerPassword, staffPassword } = req.body;
+      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, permissions } = req.body;
 
       // Validate at least one role
       if (!roles || roles.length === 0) {
@@ -111,13 +159,94 @@ router.post('/',
 
       // Insert user
       const result = await pool.query(
-        `INSERT INTO users (name, phone, shop_name, roles, admin_password_hash, manager_password_hash, staff_password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, name, phone, shop_name, roles, is_active, created_at`,
-        [name, phone, shop_name || null, roles, adminPasswordHash, managerPasswordHash, staffPasswordHash]
+        `INSERT INTO users (name, phone, shop_name, shop_code, roles, admin_password_hash, manager_password_hash, staff_password_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, name, phone, shop_name, shop_code, roles, is_active, created_at`,
+        [name, phone, shop_name || null, shop_code || null, roles, adminPasswordHash, managerPasswordHash, staffPasswordHash]
       );
 
-      res.status(201).json({ user: result.rows[0], message: 'User created successfully' });
+      const newUser = result.rows[0];
+
+      // Save permissions if provided
+      if (permissions && typeof permissions === 'object') {
+        const modules = ['daily_business', 'stock_check', 'liter_statement'];
+        
+        for (const role of normalizedRoles) {
+          if (role === 'manager' || role === 'staff') {
+            const rolePermissions = permissions[role] || {};
+            
+            for (const module of modules) {
+              // Check if permissions are explicitly provided for this module
+              const modulePermissions = rolePermissions[module];
+              
+              // If permissions are explicitly provided (even if empty array), use them
+              // Otherwise, use defaults
+              let finalPermissions;
+              if (modulePermissions !== undefined && Array.isArray(modulePermissions)) {
+                // Use provided permissions (even if empty)
+                finalPermissions = modulePermissions;
+              } else {
+                // Use defaults if not provided
+                if (role === 'manager') {
+                  finalPermissions = ['create', 'edit', 'view', 'delete'];
+                } else if (role === 'staff') {
+                  finalPermissions = ['create', 'view'];
+                } else {
+                  finalPermissions = [];
+                }
+              }
+              
+              await pool.query(
+                `INSERT INTO user_role_permissions (user_id, role, module, permissions)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (user_id, role, module) DO UPDATE
+                 SET permissions = $4, updated_at = CURRENT_TIMESTAMP`,
+                [newUser.id, role, module, finalPermissions]
+              );
+            }
+          }
+        }
+      } else {
+        // Apply default permissions if not provided
+        for (const role of normalizedRoles) {
+          if (role === 'manager' || role === 'staff') {
+            const modules = ['daily_business', 'stock_check', 'liter_statement'];
+            for (const module of modules) {
+              const defaultPermissions = role === 'manager' 
+                ? ['create', 'edit', 'view', 'delete']
+                : ['create', 'view'];
+              
+              await pool.query(
+                `INSERT INTO user_role_permissions (user_id, role, module, permissions)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (user_id, role, module) DO UPDATE
+                 SET permissions = $4, updated_at = CURRENT_TIMESTAMP`,
+                [newUser.id, role, module, defaultPermissions]
+              );
+            }
+          }
+        }
+      }
+
+      // Fetch user with permissions
+      const permissionsResult = await pool.query(
+        `SELECT role, module, permissions 
+         FROM user_role_permissions 
+         WHERE user_id = $1`,
+        [newUser.id]
+      );
+      
+      const userPermissions = {};
+      permissionsResult.rows.forEach(row => {
+        if (!userPermissions[row.role]) {
+          userPermissions[row.role] = {};
+        }
+        userPermissions[row.role][row.module] = row.permissions;
+      });
+      
+      newUser.permissions = userPermissions;
+
+      res.status(201).json({ user: newUser, message: 'User created successfully' });
     } catch (error) {
       next(error);
     }
@@ -133,11 +262,13 @@ router.put('/:id',
     body('name').optional().trim().isLength({ min: 1 }),
     body('phone').optional().trim().isLength({ min: 10, max: 20 }),
     body('shop_name').optional().trim(),
+    body('shop_code').optional().trim(),
     body('roles').optional().isArray(),
     body('adminPassword').optional().trim(),
     body('managerPassword').optional().trim(),
     body('staffPassword').optional().trim(),
-    body('is_active').optional().isBoolean()
+    body('is_active').optional().isBoolean(),
+    body('permissions').optional().isObject().withMessage('Permissions must be an object')
   ],
   async (req, res, next) => {
     try {
@@ -147,7 +278,7 @@ router.put('/:id',
       }
 
       const { id } = req.params;
-      const { name, phone, shop_name, roles, adminPassword, managerPassword, staffPassword, is_active } = req.body;
+      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, is_active, permissions } = req.body;
 
       // Check if user exists
       const existingUser = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -182,6 +313,10 @@ router.put('/:id',
       if (shop_name !== undefined) {
         updates.push(`shop_name = $${paramCount++}`);
         values.push(shop_name || null);
+      }
+      if (shop_code !== undefined) {
+        updates.push(`shop_code = $${paramCount++}`);
+        values.push(shop_code || null);
       }
       if (roles !== undefined) {
         // Validate that admin role cannot be assigned via API
@@ -237,11 +372,83 @@ router.put('/:id',
 
       const result = await pool.query(
         `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount}
-         RETURNING id, name, phone, shop_name, roles, is_active, created_at, updated_at`,
+         RETURNING id, name, phone, shop_name, shop_code, roles, is_active, created_at, updated_at`,
         values
       );
 
-      res.json({ user: result.rows[0], message: 'User updated successfully' });
+      const updatedUser = result.rows[0];
+
+      // Update permissions if provided
+      if (permissions && typeof permissions === 'object') {
+        const modules = ['daily_business', 'stock_check', 'liter_statement'];
+        
+        // Get final roles after update (use updated roles if provided, otherwise use existing)
+        const finalRoles = roles ? roles.map(r => r.toLowerCase()) : 
+          (updatedUser.roles ? updatedUser.roles.map(r => r.toLowerCase()) : []);
+        
+        // Process permissions for all roles in the permissions object
+        // This allows admin to update permissions for any role, even if roles are being changed
+        const rolesToProcess = Object.keys(permissions).filter(r => r === 'manager' || r === 'staff');
+        
+        for (const role of rolesToProcess) {
+          const rolePermissions = permissions[role] || {};
+          
+          for (const module of modules) {
+            const modulePermissions = rolePermissions[module];
+            
+            // If permissions are explicitly provided (even if empty array), update them
+            if (modulePermissions !== undefined && Array.isArray(modulePermissions)) {
+              // If role is being removed from user, delete its permissions
+              if (!finalRoles.includes(role)) {
+                await pool.query(
+                  `DELETE FROM user_role_permissions WHERE user_id = $1 AND role = $2 AND module = $3`,
+                  [id, role, module]
+                );
+              } else {
+                // Update or insert permissions
+                await pool.query(
+                  `INSERT INTO user_role_permissions (user_id, role, module, permissions)
+                   VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (user_id, role, module) DO UPDATE
+                   SET permissions = $4, updated_at = CURRENT_TIMESTAMP`,
+                  [id, role, module, modulePermissions]
+                );
+              }
+            }
+          }
+        }
+        
+        // Clean up permissions for roles that are no longer assigned to the user
+        if (roles !== undefined) {
+          const removedRoles = ['manager', 'staff'].filter(r => !finalRoles.includes(r));
+          for (const removedRole of removedRoles) {
+            await pool.query(
+              `DELETE FROM user_role_permissions WHERE user_id = $1 AND role = $2`,
+              [id, removedRole]
+            );
+          }
+        }
+      }
+
+      // Fetch user with permissions
+      const permissionsResult = await pool.query(
+        `SELECT role, module, permissions 
+         FROM user_role_permissions 
+         WHERE user_id = $1`,
+        [id]
+      );
+      
+      const userPermissions = {};
+      permissionsResult.rows.forEach(row => {
+        if (!userPermissions[row.role]) {
+          userPermissions[row.role] = {};
+        }
+        userPermissions[row.role][row.module] = row.permissions;
+      });
+      
+      updatedUser.permissions = userPermissions;
+
+      res.json({ user: updatedUser, message: 'User updated successfully' });
     } catch (error) {
       next(error);
     }

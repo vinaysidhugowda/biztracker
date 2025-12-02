@@ -6,7 +6,6 @@ import ChangePasswordModal from '../modals/ChangePasswordModal';
 const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => {
   const { logout, user, isAdmin } = useAuth();
   const navigate = useNavigate();
-  const [submenuOpen, setSubmenuOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
@@ -17,14 +16,10 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
     { id: 'liter-statement', icon: 'fas fa-file-alt', label: 'Monthly Liter Statement', page: 'liter-statement' },
     // User Management - Admin only
     ...(isAdmin ? [{
-      id: 'user-management',
+      id: 'users',
       icon: 'fas fa-users',
       label: 'User Management',
-      page: null,
-      submenu: [
-        { id: 'users', icon: 'fas fa-user', label: 'Users', page: 'users' },
-        { id: 'roles', icon: 'fas fa-user-tag', label: 'Roles', page: 'roles' }
-      ]
+      page: 'users'
     }] : []),
     { id: 'reports', icon: 'fas fa-chart-bar', label: 'Reports', page: 'reports' }
   ];
@@ -35,9 +30,7 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
   };
 
   const handleMenuClick = (item) => {
-    if (item.submenu) {
-      setSubmenuOpen(!submenuOpen);
-    } else if (item.page) {
+    if (item.page) {
       setActivePage(item.page);
       setSidebarOpen(false);
     }
@@ -64,44 +57,17 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
                 <button
                   onClick={() => handleMenuClick(item)}
                   className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 group relative ${
-                    (item.page && activePage === item.page) || 
-                    (item.submenu && submenuOpen && activePage.startsWith('user'))
+                    (item.page && activePage === item.page)
                       ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg shadow-primary/30'
                       : 'bg-gray-50 text-gray-700 hover:bg-gradient-to-r hover:from-primary/10 hover:to-accent/10 hover:text-primary hover:shadow-md'
                   }`}
                 >
                   <i className={`${item.icon} mr-3 text-lg ${(item.page && activePage === item.page) ? 'text-white' : 'text-primary group-hover:scale-110'} transition-transform duration-300`}></i>
                   <span className="font-semibold text-sm">{item.label}</span>
-                  {item.submenu && (
-                    <i className={`fas fa-chevron-down ml-auto text-xs transition-transform duration-300 ${submenuOpen ? 'rotate-180' : ''}`}></i>
-                  )}
                   {(item.page && activePage === item.page) && (
                     <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-white rounded-l-full"></div>
                   )}
                 </button>
-                
-                {item.submenu && submenuOpen && (
-                  <ul className="ml-4 mt-2 space-y-1.5 border-l-2 border-primary/20 pl-4">
-                    {item.submenu.map((subItem) => (
-                      <li key={subItem.id}>
-                        <button
-                          onClick={() => {
-                            setActivePage(subItem.page);
-                            setSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center px-4 py-2.5 rounded-lg text-sm transition-all duration-300 ${
-                            activePage === subItem.page
-                              ? 'bg-gradient-to-r from-primary/20 to-accent/20 text-primary font-bold shadow-sm border-l-2 border-primary'
-                              : 'text-gray-600 hover:bg-gray-100 hover:text-primary'
-                          }`}
-                        >
-                          <i className={`${subItem.icon} mr-2.5 text-sm`}></i>
-                          {subItem.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </li>
             ))}
           </ul>
@@ -167,41 +133,14 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
                 <button
                   onClick={() => handleMenuClick(item)}
                   className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 ${
-                    (item.page && activePage === item.page) || 
-                    (item.submenu && submenuOpen && activePage.startsWith('user'))
+                    (item.page && activePage === item.page)
                       ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg'
                       : 'bg-gray-50 text-gray-700 hover:bg-primary/10 hover:text-primary'
                   }`}
                 >
                   <i className={`${item.icon} mr-3 text-lg`}></i>
                   <span className="font-semibold text-sm">{item.label}</span>
-                  {item.submenu && (
-                    <i className={`fas fa-chevron-down ml-auto text-xs transition-transform ${submenuOpen ? 'rotate-180' : ''}`}></i>
-                  )}
                 </button>
-                
-                {item.submenu && submenuOpen && (
-                  <ul className="ml-4 mt-2 space-y-1.5 border-l-2 border-primary/20 pl-4">
-                    {item.submenu.map((subItem) => (
-                      <li key={subItem.id}>
-                        <button
-                          onClick={() => {
-                            setActivePage(subItem.page);
-                            setSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center px-4 py-2.5 rounded-lg text-sm transition-all ${
-                            activePage === subItem.page
-                              ? 'bg-primary/20 text-primary font-bold'
-                              : 'text-gray-600 hover:bg-gray-100'
-                          }`}
-                        >
-                          <i className={`${subItem.icon} mr-2.5 text-sm`}></i>
-                          {subItem.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </li>
             ))}
           </ul>

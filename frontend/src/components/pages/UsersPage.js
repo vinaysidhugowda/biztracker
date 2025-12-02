@@ -3,7 +3,7 @@ import axios from 'axios';
 import UserModal from '../modals/UserModal';
 import { API_URL } from '../../utils/constants';
 
-const UsersPage = () => {
+const UsersPage = ({ onNavigate }) => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -25,13 +25,30 @@ const UsersPage = () => {
   };
 
   const handleCreate = () => {
-    setEditingUser(null);
-    setModalOpen(true);
+    // Navigate to create user page instead of opening modal
+    if (onNavigate) {
+      onNavigate('create-user');
+    } else {
+      // Fallback to modal if navigate function not available
+      setEditingUser(null);
+      setModalOpen(true);
+    }
   };
 
-  const handleEdit = (user) => {
-    setEditingUser(user);
-    setModalOpen(true);
+  const handleEdit = async (user) => {
+    try {
+      // Fetch full user details including permissions
+      const response = await axios.get(`${API_URL}/users/${user.id}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      });
+      setEditingUser(response.data.user);
+      setModalOpen(true);
+    } catch (error) {
+      console.error('Error fetching user details:', error);
+      // Fallback to using user from list if fetch fails
+      setEditingUser(user);
+      setModalOpen(true);
+    }
   };
 
   const handleDelete = async (userId) => {
@@ -83,6 +100,7 @@ const UsersPage = () => {
                 <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Name</th>
                 <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Phone Number</th>
                 <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm hidden sm:table-cell">Shop Name</th>
+                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm hidden md:table-cell">Shop Code</th>
                 <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Roles</th>
                 <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Actions</th>
               </tr>
@@ -96,6 +114,7 @@ const UsersPage = () => {
                     {user.phone}
                   </td>
                   <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 text-sm sm:text-base hidden sm:table-cell">{user.shop_name || <span className="text-gray-400 italic">-</span>}</td>
+                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 text-sm sm:text-base hidden md:table-cell">{user.shop_code || <span className="text-gray-400 italic">-</span>}</td>
                   <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4">
                     <div className="flex gap-1 sm:gap-2 flex-wrap">
                       {Array.isArray(user.roles) ? (

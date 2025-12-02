@@ -54,6 +54,88 @@ async function getRolePermissions(roleName) {
   }
 }
 
+// Helper function to get user-specific permissions from user_role_permissions table
+async function getUserSpecificPermissions(userId, roleName) {
+  try {
+    const normalizedRole = roleName.toLowerCase();
+    
+    // Only manager and staff have user-specific permissions
+    if (normalizedRole !== 'manager' && normalizedRole !== 'staff') {
+      return { permissionsByModule: {}, permissionsList: [] };
+    }
+
+    // Get user-specific permissions for this role
+    const userPermissionsResult = await pool.query(
+      `SELECT module, permissions 
+       FROM user_role_permissions 
+       WHERE user_id = $1 AND role = $2`,
+      [userId, normalizedRole]
+    );
+
+    // Group permissions by module
+    const permissionsByModule = {};
+    const permissionsList = [];
+
+    userPermissionsResult.rows.forEach(row => {
+      const module = row.module;
+      const permissions = Array.isArray(row.permissions) ? row.permissions : [];
+      
+      // Store permissions even if empty (empty means no permissions for this module)
+      // If we have a row for this module, we'll use it (either with permissions or empty)
+      permissionsByModule[module] = permissions;
+      permissions.forEach(perm => {
+        permissionsList.push(`${module}:${perm}`);
+      });
+    });
+
+    return { permissionsByModule, permissionsList };
+  } catch (error) {
+    console.error('Error fetching user-specific permissions:', error);
+    return { permissionsByModule: {}, permissionsList: [] };
+  }
+}
+
+// Helper function to merge role permissions with user-specific permissions
+// User-specific permissions override role permissions
+// If user_role_permissions has an entry for a module, use ONLY those permissions (even if empty)
+// If user_role_permissions doesn't have an entry, use role permissions
+function mergePermissions(rolePermissions, userPermissions) {
+  // Start with role permissions as default
+  const mergedPermissionsByModule = { ...rolePermissions.permissionsByModule };
+  
+  // Build permissions list from role permissions
+  const mergedPermissionsList = [...rolePermissions.permissionsList];
+
+  // Override with user-specific permissions if they exist
+  // If user_role_permissions has ANY entry for a module (even empty array), use ONLY that
+  Object.keys(userPermissions.permissionsByModule).forEach(module => {
+    const userPerms = userPermissions.permissionsByModule[module];
+    
+    // User-specific permissions completely override role permissions for this module
+    mergedPermissionsByModule[module] = userPerms || [];
+    
+    // Update permissionsList - remove old role permissions for this module
+    const modulePrefix = `${module}:`;
+    const filteredList = mergedPermissionsList.filter(p => !p.startsWith(modulePrefix));
+    
+    // Add user-specific permissions for this module
+    if (userPerms && userPerms.length > 0) {
+      userPerms.forEach(perm => {
+        filteredList.push(`${module}:${perm}`);
+      });
+    }
+    
+    // Update the list
+    mergedPermissionsList.length = 0;
+    mergedPermissionsList.push(...filteredList);
+  });
+
+  return {
+    permissionsByModule: mergedPermissionsByModule,
+    permissionsList: mergedPermissionsList
+  };
+}
+
 // Login
 router.post('/login',
   [
@@ -120,7 +202,13 @@ router.post('/login',
       }
 
       // Get role-specific permissions from database
-      const { permissionsByModule, permissionsList } = await getRolePermissions(currentRole);
+      const rolePermissions = await getRolePermissions(currentRole);
+      
+      // Get user-specific permissions from user_role_permissions table
+      const userPermissions = await getUserSpecificPermissions(user.id, currentRole);
+      
+      // Merge permissions: user-specific permissions override role permissions
+      const { permissionsByModule, permissionsList } = mergePermissions(rolePermissions, userPermissions);
       
       const userRoles = Array.isArray(user.roles) ? user.roles : [];
       const isAdmin = currentRole === 'Admin';
@@ -326,9 +414,16 @@ router.get('/me', authenticate, async (req, res, next) => {
     let permissionsList = [];
     
     if (currentRole) {
-      const permissionsData = await getRolePermissions(currentRole);
-      permissionsByModule = permissionsData.permissionsByModule;
-      permissionsList = permissionsData.permissionsList;
+      // Get role permissions
+      const rolePermissions = await getRolePermissions(currentRole);
+      
+      // Get user-specific permissions
+      const userPermissions = await getUserSpecificPermissions(req.user.id, currentRole);
+      
+      // Merge: user-specific permissions override role permissions
+      const merged = mergePermissions(rolePermissions, userPermissions);
+      permissionsByModule = merged.permissionsByModule;
+      permissionsList = merged.permissionsList;
     } else if (req.user.permissionsByModule) {
       // Fallback to token permissions if currentRole not available
       permissionsByModule = req.user.permissionsByModule;

@@ -172,11 +172,35 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const loadStatements = async () => {
     try {
       setLoading(true);
-      const response = await axios.get(`${API_URL}/liter-statements`);
+      const token = localStorage.getItem('token');
+      if (!token) {
+        console.error('No authentication token found');
+        alert('You are not authenticated. Please log in again.');
+        setStatements([]);
+        return;
+      }
+      const response = await axios.get(`${API_URL}/liter-statements`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
       setStatements(response.data.statements || []);
     } catch (error) {
       console.error('Error loading statements:', error);
-      alert('Failed to load statements');
+      setStatements([]);
+      if (error.response) {
+        if (error.response.status === 401) {
+          alert('Your session has expired. Please log in again.');
+        } else if (error.response.status === 403) {
+          alert('You do not have permission to view liter statements.');
+        } else if (error.response.data && error.response.data.error) {
+          alert(`Error: ${error.response.data.error}`);
+        } else {
+          alert('Failed to load liter statements. Please try again.');
+        }
+      } else if (error.request) {
+        alert('Network error: Could not connect to server. Please check your connection and try again.');
+      } else {
+        alert('Failed to load liter statements. Please try again.');
+      }
     } finally {
       setLoading(false);
     }

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(255) NOT NULL,
     phone VARCHAR(20) UNIQUE NOT NULL,
     shop_name VARCHAR(255),
+    shop_code VARCHAR(50),
     roles TEXT[] DEFAULT '{}',
     admin_password_hash VARCHAR(255),
     manager_password_hash VARCHAR(255),
@@ -40,6 +41,22 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     permission_id INTEGER REFERENCES permissions(id) ON DELETE CASCADE,
     PRIMARY KEY (role_id, permission_id)
 );
+
+-- User Role Permissions Table (for individual user permissions)
+CREATE TABLE IF NOT EXISTS user_role_permissions (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    role VARCHAR(50) NOT NULL CHECK (role IN ('manager', 'staff')),
+    module VARCHAR(100) NOT NULL,
+    permissions TEXT[] NOT NULL DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, role, module)
+);
+
+-- Create index for faster queries
+CREATE INDEX IF NOT EXISTS idx_user_role_permissions_user ON user_role_permissions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_role_permissions_role ON user_role_permissions(role);
 
 
 -- Daily Business Table

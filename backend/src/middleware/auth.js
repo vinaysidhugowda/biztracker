@@ -99,8 +99,8 @@ const isAdmin = (user) => {
   return userRoles.some(role => role.toLowerCase() === 'admin');
 };
 
-// Middleware to enforce Staff restrictions (block PUT/DELETE methods)
-const enforceStaffRestrictions = (req, res, next) => {
+// Middleware to enforce Staff restrictions (block PUT/DELETE methods unless user has specific permissions)
+const enforceStaffRestrictions = async (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ error: 'Authentication required' });
   }
@@ -110,10 +110,68 @@ const enforceStaffRestrictions = (req, res, next) => {
                   (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'staff'));
 
   if (isStaff) {
-    // Block PUT and DELETE methods for Staff
+    // Block PUT and DELETE methods for Staff UNLESS they have specific permissions
     if (req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      // Check if user has specific permissions for this operation
+      // Determine module from route path or baseUrl
+      let module = null;
+      const fullPath = req.originalUrl || req.url || req.path || '';
+      const baseUrl = req.baseUrl || '';
+      const combinedPath = (baseUrl + fullPath).toLowerCase();
+      
+      if (combinedPath.includes('daily-business') || combinedPath.includes('daily_business')) {
+        module = 'daily_business';
+      } else if (combinedPath.includes('/api/stock') || combinedPath.includes('stock-check') || combinedPath.includes('stock_check')) {
+        module = 'stock_check';
+      } else if (combinedPath.includes('liter-statement') || combinedPath.includes('liter_statement') || combinedPath.includes('liter-statements')) {
+        module = 'liter_statement';
+      }
+
+      if (module) {
+        // Check if user has permission from token
+        if (req.user.permissionsByModule && req.user.permissionsByModule[module]) {
+          const requiredPermission = req.method === 'DELETE' ? 'delete' : 'edit';
+          if (req.user.permissionsByModule[module].includes(requiredPermission)) {
+            // User has permission, allow the operation
+            return next();
+          }
+        }
+
+        // Check user_role_permissions from database
+        try {
+          const userPermissionResult = await pool.query(
+            `SELECT permissions 
+             FROM user_role_permissions 
+             WHERE user_id = $1 AND role = 'staff' AND module = $2`,
+            [req.user.id, module]
+          );
+
+          if (userPermissionResult.rows.length > 0) {
+            const userPermissions = userPermissionResult.rows[0].permissions || [];
+            const requiredPermission = req.method === 'DELETE' ? 'delete' : 'edit';
+            if (Array.isArray(userPermissions) && userPermissions.includes(requiredPermission)) {
+              // Update req.user with fresh permissions
+              if (!req.user.permissionsByModule) {
+                req.user.permissionsByModule = {};
+              }
+              if (!req.user.permissionsByModule[module]) {
+                req.user.permissionsByModule[module] = [];
+              }
+              if (!req.user.permissionsByModule[module].includes(requiredPermission)) {
+                req.user.permissionsByModule[module].push(requiredPermission);
+              }
+              // User has permission, allow the operation
+              return next();
+            }
+          }
+        } catch (error) {
+          console.error('Error checking user permissions:', error);
+        }
+      }
+
+      // No permission found, block the operation
       return res.status(403).json({ 
-        error: 'Access denied: Staff role can only create and view records. Edit and delete operations are not permitted.' 
+        error: 'Access denied: Staff role can only create and view records. Edit and delete operations require specific permissions.' 
       });
     }
   }
@@ -175,12 +233,46 @@ const requirePermission = (module, permission) => {
         }
       }
 
-      // Fallback: Check permissions from database based on currentRole from token
+      // Fallback: Check permissions from database
+      // First check user_role_permissions (user-specific), then role_permissions
       const currentRole = req.user.currentRole;
       if (!currentRole) {
         return res.status(403).json({ error: 'No role assigned' });
       }
 
+      const normalizedRole = currentRole.toLowerCase();
+      const userId = req.user.id;
+
+      // For Manager and Staff, check user_role_permissions first
+      if (normalizedRole === 'manager' || normalizedRole === 'staff') {
+        const userPermissionResult = await pool.query(
+          `SELECT permissions 
+           FROM user_role_permissions 
+           WHERE user_id = $1 AND role = $2 AND module = $3`,
+          [userId, normalizedRole, module]
+        );
+
+        if (userPermissionResult.rows.length > 0) {
+          const userPermissions = userPermissionResult.rows[0].permissions || [];
+          if (Array.isArray(userPermissions) && userPermissions.includes(permission)) {
+            // Update req.user with fresh permissions for next request
+            if (!req.user.permissionsByModule) {
+              req.user.permissionsByModule = {};
+            }
+            if (!req.user.permissionsByModule[module]) {
+              req.user.permissionsByModule[module] = [];
+            }
+            if (!req.user.permissionsByModule[module].includes(permission)) {
+              req.user.permissionsByModule[module].push(permission);
+            }
+            return next();
+          }
+          // If user_role_permissions exists but doesn't have this permission, deny access
+          return res.status(403).json({ error: 'Insufficient permissions' });
+        }
+      }
+
+      // Fallback to role_permissions if no user-specific permissions found
       // Get role ID
       const roleResult = await pool.query(
         'SELECT id FROM roles WHERE name = $1',
