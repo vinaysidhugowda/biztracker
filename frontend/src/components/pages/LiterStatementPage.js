@@ -580,11 +580,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   if (view === 'list') {
     return (
-      <div className="p-4 md:p-8 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
+      <div className="p-2 sm:p-3 md:p-4 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
         <div className="max-w-7xl mx-auto">
           <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-6 flex justify-between items-center">
-              <h2 className="text-xl font-bold flex items-center">
+            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <h2 className="text-lg sm:text-xl font-bold flex items-center">
                 <i className="fas fa-file-alt mr-2"></i> My Liter Statement Reports
               </h2>
               {hasPermission('liter_statement', 'create') && (
@@ -593,14 +593,15 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                     resetForm();
                     setView('register');
                   }}
-                  className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
+                  className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base"
                 >
                   <i className="fas fa-plus-circle"></i> Create New Report
                 </button>
               )}
             </div>
 
-            <div className="p-0">
+            {/* Desktop Table View */}
+            <div className="hidden md:block p-0 overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white">
                   <tr>
@@ -698,14 +699,117 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card View */}
+            <div className="md:hidden p-4 space-y-4">
+              {loading ? (
+                <div className="flex justify-center items-center py-12">
+                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                </div>
+              ) : statements.length === 0 ? (
+                <div className="text-center py-12">
+                  <div className="text-gray-500">
+                    <i className="fas fa-folder-open text-4xl mb-4 block"></i>
+                    <h3 className="text-lg font-semibold mb-2">No Reports Found</h3>
+                    <p className="mb-4 text-sm">You haven't created any stock reports yet.</p>
+                    {hasPermission('liter_statement', 'create') && (
+                      <button
+                        onClick={() => {
+                          resetForm();
+                          setView('register');
+                        }}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 rounded-lg font-semibold transition-colors text-sm"
+                      >
+                        <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                paginatedStatements.map((stmt, index) => {
+                  const totals = stmt.totals || {
+                    opening: '0.000',
+                    purchase: '0.000',
+                    total: '0.000',
+                    sales: '0.000',
+                    closing: '0.000',
+                    beer: '0.000'
+                  };
+                  const serialNumber = startIndex + index + 1;
+
+                  return (
+                    <div key={stmt.id} id={`statement-${stmt.id}`} className="bg-white rounded-lg shadow-md border border-gray-200 p-4 space-y-3">
+                      <div className="flex justify-between items-start border-b pb-2">
+                        <div>
+                          <span className="text-xs text-gray-500">#{serialNumber}</span>
+                          <h3 className="text-base font-bold text-indigo-700">{formatMonth(stmt.month, stmt.year)}</h3>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-sm">
+                        <div className="bg-gray-50 p-2 rounded">
+                          <div className="text-xs text-gray-500 mb-1">Opening Balance</div>
+                          <div className="font-semibold">{totals.opening}</div>
+                        </div>
+                        <div className="bg-gray-50 p-2 rounded">
+                          <div className="text-xs text-gray-500 mb-1">Purchase</div>
+                          <div className="font-semibold">{totals.purchase}</div>
+                        </div>
+                        <div className="bg-blue-50 p-2 rounded">
+                          <div className="text-xs text-blue-600 mb-1">Total</div>
+                          <div className="font-bold text-blue-700">{totals.total}</div>
+                        </div>
+                        <div className="bg-gray-50 p-2 rounded">
+                          <div className="text-xs text-gray-500 mb-1">Sales</div>
+                          <div className="font-semibold">{totals.sales}</div>
+                        </div>
+                        <div className="bg-green-50 p-2 rounded">
+                          <div className="text-xs text-green-600 mb-1">Closing Balance</div>
+                          <div className="font-bold text-green-700">{totals.closing}</div>
+                        </div>
+                        <div className="bg-purple-50 p-2 rounded">
+                          <div className="text-xs text-purple-600 mb-1">Beer Total</div>
+                          <div className="font-bold text-purple-700">{totals.beer}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-2 border-t">
+                        {hasPermission('liter_statement', 'edit') && (
+                          <button
+                            onClick={() => loadStatement(stmt.id)}
+                            className="flex-1 bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
+                          >
+                            <i className="fas fa-edit"></i> Edit
+                          </button>
+                        )}
+                        {hasPermission('liter_statement', 'delete') && (
+                          <button
+                            onClick={() => deleteStatement(stmt.id)}
+                            className="flex-1 bg-gradient-to-r from-red-500 to-pink-500 hover:from-red-600 hover:to-pink-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
+                          >
+                            <i className="fas fa-trash"></i> Delete
+                          </button>
+                        )}
+                        {hasPermission('liter_statement', 'view') && (
+                          <button
+                            onClick={() => downloadPDF(stmt.id)}
+                            className="flex-1 bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
+                          >
+                            <i className="fas fa-download"></i> PDF
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
             
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex justify-center items-center gap-2 mt-6 p-4 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-xl">
+              <div className="flex flex-col sm:flex-row justify-center items-center gap-2 sm:gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-xl">
                 <button
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                   disabled={currentPage === 1}
-                  className={`px-4 py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center gap-2 transition-all ${
+                  className={`w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center justify-center gap-2 transition-all min-h-[44px] sm:min-h-[auto] ${
                     currentPage === 1
                       ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
                       : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
@@ -714,12 +818,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   <i className="fas fa-chevron-left"></i> Previous
                 </button>
                 
-                <div className="flex gap-1 items-center">
+                <div className="flex gap-1 items-center flex-wrap justify-center">
                   {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
                     <button
                       key={page}
                       onClick={() => setCurrentPage(page)}
-                      className={`px-3 py-2 rounded-lg border border-indigo-200 text-sm min-w-[40px] transition-all ${
+                      className={`px-3 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm min-w-[44px] sm:min-w-[40px] transition-all min-h-[44px] sm:min-h-[auto] ${
                         currentPage === page
                           ? 'bg-gradient-to-r from-indigo-600 to-indigo-800 text-white font-bold'
                           : 'bg-white text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer'
@@ -733,7 +837,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 <button
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                   disabled={currentPage === totalPages}
-                  className={`px-4 py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center gap-2 transition-all ${
+                  className={`w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center justify-center gap-2 transition-all min-h-[44px] sm:min-h-[auto] ${
                     currentPage === totalPages
                       ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
                       : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
@@ -742,7 +846,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   Next <i className="fas fa-chevron-right"></i>
                 </button>
                 
-                <div className="ml-4 px-3 py-2 bg-white rounded-lg border border-indigo-200 text-sm text-indigo-700 font-semibold">
+                <div className="w-full sm:w-auto text-center sm:text-left px-3 py-2 bg-white rounded-lg border border-indigo-200 text-sm text-indigo-700 font-semibold">
                   Page {currentPage} of {totalPages}
                 </div>
               </div>
@@ -754,31 +858,31 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   }
 
   return (
-    <div className="p-4 md:p-8 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
+    <div className="p-2 sm:p-4 md:p-8 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
       <div className="max-w-7xl mx-auto">
         {/* Control Panel */}
-        <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white rounded-xl p-6 mb-6 shadow-lg">
-          <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-            <div className="flex items-center gap-4">
-              <h1 className="text-xl font-bold flex items-center">
+        <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white rounded-xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-lg">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+              <h1 className="text-lg sm:text-xl font-bold flex items-center">
                 <i className="fas fa-chart-bar mr-2"></i> Liter Statement
               </h1>
               {hasPermission('liter_statement', 'view') && (
                 <button
                   onClick={() => downloadPDF()}
-                  className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl transition-all duration-300 flex items-center gap-2 font-semibold shadow-sm hover:shadow-md"
+                  className="w-full sm:w-auto bg-white/20 hover:bg-white/30 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md text-sm sm:text-base"
                 >
                   <i className="fas fa-file-pdf"></i> Download PDF
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2">
               <button
                 onClick={() => {
                   setView('list');
                   resetForm();
                 }}
-                className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-xl transition-all duration-300 flex items-center gap-2 font-semibold shadow-sm hover:shadow-md"
+                className="w-full sm:w-auto bg-white/20 hover:bg-white/30 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md text-sm sm:text-base"
               >
                 <i className="fas fa-arrow-left"></i> Back to List
               </button>
@@ -786,7 +890,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 <button
                   onClick={saveStatement}
                   disabled={loading}
-                  className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-2.5 rounded-xl transition-all duration-300 flex items-center gap-2 font-bold shadow-lg hover:shadow-xl disabled:opacity-50 btn-hover-lift"
+                  className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-bold shadow-lg hover:shadow-xl disabled:opacity-50 btn-hover-lift text-sm sm:text-base"
                 >
                   {loading ? (
                     <div className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
@@ -801,62 +905,70 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         </div>
 
         {/* Report Sheet */}
-        <div ref={sheetRef} className="bg-white rounded-xl shadow-xl p-6 md:p-8 lg:p-10">
+        <div ref={sheetRef} className="bg-white rounded-xl shadow-xl p-3 sm:p-6 md:p-8 lg:p-10">
           {/* Header */}
-          <div className="flex justify-between items-start gap-4 border-b pb-4 border-gray-200 mb-6">
-            <div className="text-xs text-gray-500 space-y-1">
-              <div className="font-semibold flex items-center">
-                <i className="fas fa-map-marker-alt mr-1"></i>
-                RANGE / ಶ್ರೇಣಿ:{' '}
+          <div className="flex flex-col md:flex-row justify-between items-start gap-4 md:gap-4 border-b pb-4 border-gray-200 mb-4 sm:mb-6">
+            <div className="w-full md:w-auto text-xs sm:text-sm text-gray-500 space-y-2">
+              <div className="font-semibold flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-0">
+                <span className="flex items-center">
+                  <i className="fas fa-map-marker-alt mr-1"></i>
+                  RANGE / ಶ್ರೇಣಿ:
+                </span>
                 <input
                   type="text"
                   value={formData.range}
                   onChange={(e) => setFormData({ ...formData, range: e.target.value })}
-                  className="header-input ml-1"
+                  className="header-input ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter range"
                 />
               </div>
-              <div className="flex items-center mt-2">
-                <i className="fas fa-store mr-1"></i>
-                SHOP NAME / ಅಂಗಡಿ:{' '}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-0">
+                <span className="flex items-center">
+                  <i className="fas fa-store mr-1"></i>
+                  SHOP NAME / ಅಂಗಡಿ:
+                </span>
                 <input
                   type="text"
                   value={formData.shop_name}
                   onChange={(e) => setFormData({ ...formData, shop_name: e.target.value })}
-                  className="header-input ml-1"
+                  className="header-input ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter shop name"
                 />
               </div>
             </div>
-            <div className="text-center flex-1">
-              <div className="text-center font-extrabold text-2xl tracking-tight text-indigo-700 mb-1">
+            <div className="text-center flex-1 w-full md:w-auto">
+              <div className="text-center font-extrabold text-lg sm:text-xl md:text-2xl tracking-tight text-indigo-700 mb-1">
                 MONTHLY LITER STATEMENT
               </div>
-              <small className="block font-medium text-sm text-gray-500 mt-1 flex items-center justify-center">
-                <i className="fas fa-calendar-alt mr-1"></i>
-                MONTH:{' '}
+              <small className="block font-medium text-xs sm:text-sm text-gray-500 mt-1 flex flex-col sm:flex-row items-center justify-center gap-1">
+                <span className="flex items-center">
+                  <i className="fas fa-calendar-alt mr-1"></i>
+                  MONTH:
+                </span>
                 <input
                   type="month"
                   value={formData.month}
                   onChange={(e) => setFormData({ ...formData, month: e.target.value })}
-                  className="header-input text-sm text-center ml-1"
-                  style={{ minWidth: '160px' }}
+                  className="header-input text-xs sm:text-sm text-center ml-0 sm:ml-1 w-full sm:w-auto"
+                  style={{ minWidth: '140px', maxWidth: '200px' }}
                 />
               </small>
             </div>
-            <div className="text-right text-xs text-gray-500 space-y-1">
-              <div className="font-semibold flex items-center justify-end">
-                <i className="fas fa-hashtag mr-1"></i>
-                SHOP CODE:{' '}
+            <div className="w-full md:w-auto text-right text-xs sm:text-sm text-gray-500 space-y-2">
+              <div className="font-semibold flex flex-col sm:flex-row items-end sm:items-center justify-end gap-1 sm:gap-0">
+                <span className="flex items-center justify-end">
+                  <i className="fas fa-hashtag mr-1"></i>
+                  SHOP CODE:
+                </span>
                 <input
                   type="text"
                   value={formData.code}
                   onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                  className="header-input text-right ml-1"
+                  className="header-input text-right ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter shop code"
                 />
               </div>
-              <div className="flex items-center justify-end mt-2">
+              <div className="flex items-center justify-end">
                 <i className="fas fa-file mr-1"></i>
                 PAGE: <span className="text-gray-900">1 of 1</span>
               </div>
@@ -864,56 +976,57 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto mb-6">
-            <table className="w-full border-collapse border border-gray-300">
-              <thead>
-                <tr className="bg-gradient-to-r from-teal-50 to-indigo-50 text-gray-700">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">Category</th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-wine-bottle mr-1"></i>BRANDY <span className="text-xs text-gray-500 block">ಬ್ರಾಂಡಿ</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-glass-whiskey mr-1"></i>WHISKY <span className="text-xs text-gray-500 block">ವಿಸ್ಕಿ</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-cocktail mr-1"></i>RUM <span className="text-xs text-gray-500 block">ರಾಮ್</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-wine-glass-alt mr-1"></i>GIN/VODKA <span className="text-xs text-gray-500 block">ಜಿನ್/ವೋಡ್</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-flask mr-1"></i>LAB <span className="text-xs text-gray-500 block">ಲ್ಯಾಬ್</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center">
-                    <i className="fas fa-wine-glass mr-1"></i>WINE <span className="text-xs text-gray-500 block">ವೈನ್</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center bg-purple-900 text-white font-bold">
-                    <i className="fas fa-calculator mr-1"></i> TOTAL <span className="text-xs opacity-75 block">ಒಟ್ಟು (ಎಲ್ಲಾ)</span>
-                  </th>
-                  <th className="border border-gray-300 p-3 text-center bg-teal-800 text-white font-bold">
-                    <i className="fas fa-beer mr-1"></i> BEER <span className="text-xs opacity-75 block">ಬಿಯರ್</span>
-                  </th>
-                </tr>
-              </thead>
+          <div className="overflow-x-auto mb-4 sm:mb-6 -mx-3 sm:mx-0">
+            <div className="inline-block min-w-full align-middle">
+              <table className="w-full border-collapse border border-gray-300 text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-gradient-to-r from-teal-50 to-indigo-50 text-gray-700">
+                    <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10 min-w-[120px] sm:min-w-[150px]">Category</th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
+                      <i className="fas fa-wine-bottle mr-1"></i>BRANDY <span className="text-xs text-gray-500 block">ಬ್ರಾಂಡಿ</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
+                      <i className="fas fa-glass-whiskey mr-1"></i>WHISKY <span className="text-xs text-gray-500 block">ವಿಸ್ಕಿ</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
+                      <i className="fas fa-cocktail mr-1"></i>RUM <span className="text-xs text-gray-500 block">ರಾಮ್</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[90px] sm:min-w-[110px]">
+                      <i className="fas fa-wine-glass-alt mr-1"></i>GIN/VODKA <span className="text-xs text-gray-500 block">ಜಿನ್/ವೋಡ್</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[70px] sm:min-w-[90px]">
+                      <i className="fas fa-flask mr-1"></i>LAB <span className="text-xs text-gray-500 block">ಲ್ಯಾಬ್</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
+                      <i className="fas fa-wine-glass mr-1"></i>WINE <span className="text-xs text-gray-500 block">ವೈನ್</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-900 text-white font-bold min-w-[90px] sm:min-w-[110px]">
+                      <i className="fas fa-calculator mr-1"></i> TOTAL <span className="text-xs opacity-75 block">ಒಟ್ಟು (ಎಲ್ಲಾ)</span>
+                    </th>
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-teal-800 text-white font-bold min-w-[80px] sm:min-w-[100px]">
+                      <i className="fas fa-beer mr-1"></i> BEER <span className="text-xs opacity-75 block">ಬಿಯರ್</span>
+                    </th>
+                  </tr>
+                </thead>
               <tbody>
                 {/* Opening Balance Row */}
                 <tr className="bg-yellow-50">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">
-                    OPENING BALANCE <span className="text-xs text-gray-500 block font-normal">ಪ್ರಾರಂಭ ಶೇಷ</span>
+                  <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10">
+                    <span className="text-xs sm:text-sm">OPENING BALANCE</span> <span className="text-xs text-gray-500 block font-normal">ಪ್ರಾರಂಭ ಶೇಷ</span>
                   </th>
                   {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 p-2">
-                      <div className="flex flex-col items-center justify-center gap-1">
-                        <div className="flex gap-1">
+                    <td key={brand} className="border border-gray-300 p-1.5 sm:p-2">
+                      <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                        <div className="flex gap-1 sm:gap-1 w-full justify-center">
                           <button
                             onClick={() => openCalculationModal('Open', brand, `input-Open-${brand}`)}
-                            className="calc-btn text-xs"
+                            className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Calc
                           </button>
                           <button
                             onClick={() => showDirectInput(`input-Open-${brand}`, brand, 'Open')}
-                            className="direct-btn text-xs"
+                            className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Direct
                           </button>
@@ -921,7 +1034,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                         <input
                           type="number"
                           id={`input-Open-${brand}`}
-                          className="data-input"
+                          className="data-input text-xs sm:text-sm"
                           step="0.001"
                           min="0"
                           style={{ 
@@ -938,21 +1051,21 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-3 text-center bg-purple-100 font-bold text-purple-900">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
                     {getTotal('opening').toFixed(3)}
                   </td>
-                  <td className="border border-gray-300 p-2 bg-teal-50">
-                    <div className="flex flex-col items-center justify-center gap-1">
-                      <div className="flex gap-1">
+                  <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
+                    <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                      <div className="flex gap-1 sm:gap-1 w-full justify-center">
                         <button
                           onClick={() => openCalculationModal('Open', 'Beer', 'input-Open-Beer')}
-                          className="calc-btn text-xs"
+                          className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Calc
                         </button>
                         <button
                           onClick={() => showDirectInput('input-Open-Beer', 'Beer', 'Open')}
-                          className="direct-btn text-xs"
+                          className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Direct
                         </button>
@@ -960,7 +1073,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       <input
                         type="number"
                         id="input-Open-Beer"
-                        className="data-input"
+                        className="data-input text-xs sm:text-sm"
                         step="0.001"
                         min="0"
                         style={{ 
@@ -980,22 +1093,22 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
                 {/* Purchase Row */}
                 <tr className="bg-yellow-50">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">
-                    PURCHASE <span className="text-xs text-gray-500 block font-normal">ಖರೀದಿ</span>
+                  <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10">
+                    <span className="text-xs sm:text-sm">PURCHASE</span> <span className="text-xs text-gray-500 block font-normal">ಖರೀದಿ</span>
                   </th>
                   {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 p-2">
-                      <div className="flex flex-col items-center justify-center gap-1">
-                        <div className="flex gap-1">
+                    <td key={brand} className="border border-gray-300 p-1.5 sm:p-2">
+                      <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                        <div className="flex gap-1 sm:gap-1 w-full justify-center">
                           <button
                             onClick={() => openCalculationModal('Purchase', brand, `input-Purchase-${brand}`)}
-                            className="calc-btn text-xs"
+                            className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Calc
                           </button>
                           <button
                             onClick={() => showDirectInput(`input-Purchase-${brand}`, brand, 'Purchase')}
-                            className="direct-btn text-xs"
+                            className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Direct
                           </button>
@@ -1003,7 +1116,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                         <input
                           type="number"
                           id={`input-Purchase-${brand}`}
-                          className="data-input"
+                          className="data-input text-xs sm:text-sm"
                           step="0.001"
                           min="0"
                           style={{ display: 'none' }}
@@ -1014,21 +1127,21 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-3 text-center bg-purple-100 font-bold text-purple-900">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
                     {getTotal('purchase').toFixed(3)}
                   </td>
-                  <td className="border border-gray-300 p-2 bg-teal-50">
-                    <div className="flex flex-col items-center justify-center gap-1">
-                      <div className="flex gap-1">
+                  <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
+                    <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                      <div className="flex gap-1 sm:gap-1 w-full justify-center">
                         <button
                           onClick={() => openCalculationModal('Purchase', 'Beer', 'input-Purchase-Beer')}
-                          className="calc-btn text-xs"
+                          className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Calc
                         </button>
                         <button
                           onClick={() => showDirectInput('input-Purchase-Beer', 'Beer', 'Purchase')}
-                          className="direct-btn text-xs"
+                          className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Direct
                         </button>
@@ -1036,7 +1149,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       <input
                         type="number"
                         id="input-Purchase-Beer"
-                        className="data-input"
+                        className="data-input text-xs sm:text-sm"
                         step="0.001"
                         min="0"
                         style={{ display: 'none' }}
@@ -1050,40 +1163,40 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
                 {/* Total Stock Row */}
                 <tr className="bg-cyan-50">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">
-                    TOTAL STOCK <span className="text-xs text-gray-500 block font-normal">ಒಟ್ಟು ಲಭ್ಯತೆ</span>
+                  <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10">
+                    <span className="text-xs sm:text-sm">TOTAL STOCK</span> <span className="text-xs text-gray-500 block font-normal">ಒಟ್ಟು ಲಭ್ಯತೆ</span>
                   </th>
                   {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 p-3 text-center bg-gray-100 font-bold">
+                    <td key={brand} className="border border-gray-300 p-2 sm:p-3 text-center bg-gray-100 font-bold text-xs sm:text-sm">
                       {getTotalStock(brand).toFixed(3)}
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-3 text-center bg-purple-100 font-bold text-purple-900">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
                     {(getTotal('opening') + getTotal('purchase')).toFixed(3)}
                   </td>
-                  <td className="border border-gray-300 p-3 text-center bg-teal-100 font-bold text-teal-800">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-teal-100 font-bold text-teal-800 text-xs sm:text-sm">
                     {getBeerTotalStock().toFixed(3)}
                   </td>
                 </tr>
 
                 {/* Sales Row */}
                 <tr className="bg-pink-50">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">
-                    SALES <span className="text-xs text-gray-500 block font-normal">ಮಾರಾಟ</span>
+                  <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10">
+                    <span className="text-xs sm:text-sm">SALES</span> <span className="text-xs text-gray-500 block font-normal">ಮಾರಾಟ</span>
                   </th>
                   {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 p-2">
-                      <div className="flex flex-col items-center justify-center gap-1">
-                        <div className="flex gap-1">
+                    <td key={brand} className="border border-gray-300 p-1.5 sm:p-2">
+                      <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                        <div className="flex gap-1 sm:gap-1 w-full justify-center">
                           <button
                             onClick={() => openCalculationModal('Sales', brand, `input-Sales-${brand}`)}
-                            className="calc-btn text-xs"
+                            className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Calc
                           </button>
                           <button
                             onClick={() => showDirectInput(`input-Sales-${brand}`, brand, 'Sales')}
-                            className="direct-btn text-xs"
+                            className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                           >
                             Direct
                           </button>
@@ -1091,7 +1204,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                         <input
                           type="number"
                           id={`input-Sales-${brand}`}
-                          className="data-input"
+                          className="data-input text-xs sm:text-sm"
                           step="0.001"
                           min="0"
                           style={{ display: 'none' }}
@@ -1102,21 +1215,21 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-3 text-center bg-purple-100 font-bold text-purple-900">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
                     {getTotal('sales').toFixed(3)}
                   </td>
-                  <td className="border border-gray-300 p-2 bg-teal-50">
-                    <div className="flex flex-col items-center justify-center gap-1">
-                      <div className="flex gap-1">
+                  <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
+                    <div className="flex flex-col items-center justify-center gap-1.5 sm:gap-1">
+                      <div className="flex gap-1 sm:gap-1 w-full justify-center">
                         <button
                           onClick={() => openCalculationModal('Sales', 'Beer', 'input-Sales-Beer')}
-                          className="calc-btn text-xs"
+                          className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Calc
                         </button>
                         <button
                           onClick={() => showDirectInput('input-Sales-Beer', 'Beer', 'Sales')}
-                          className="direct-btn text-xs"
+                          className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5 sm:py-1.5 min-h-[36px] sm:min-h-[32px]"
                         >
                           Direct
                         </button>
@@ -1124,7 +1237,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       <input
                         type="number"
                         id="input-Sales-Beer"
-                        className="data-input"
+                        className="data-input text-xs sm:text-sm"
                         step="0.001"
                         min="0"
                         style={{ display: 'none' }}
@@ -1138,15 +1251,15 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
                 {/* Closing Balance Row */}
                 <tr className="bg-teal-50">
-                  <th className="row-label border border-gray-300 p-3 text-left font-bold bg-gray-100">
-                    CLOSING BALANCE <span className="text-xs text-gray-500 block font-normal">ಅಂತಿಮ ಶೇಷ</span>
+                  <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10">
+                    <span className="text-xs sm:text-sm">CLOSING BALANCE</span> <span className="text-xs text-gray-500 block font-normal">ಅಂತಿಮ ಶೇಷ</span>
                   </th>
                   {mainBrands.map(brand => {
                     const closing = getClosingBalance(brand);
                     return (
                       <td
                         key={brand}
-                        className={`border border-gray-300 p-3 text-center font-bold ${
+                        className={`border border-gray-300 p-2 sm:p-3 text-center font-bold text-xs sm:text-sm ${
                           closing < 0 ? 'bg-red-100 text-red-600' : 'bg-gray-100'
                         }`}
                       >
@@ -1154,12 +1267,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </td>
                     );
                   })}
-                  <td className={`border border-gray-300 p-3 text-center bg-purple-100 font-bold text-purple-900 ${
+                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm ${
                     (getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600' : ''
                   }`}>
                     {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
                   </td>
-                  <td className={`border border-gray-300 p-3 text-center bg-teal-100 font-bold text-teal-800 ${
+                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-teal-100 font-bold text-teal-800 text-xs sm:text-sm ${
                     getBeerClosing() < 0 ? 'bg-red-100 text-red-600' : ''
                   }`}>
                     {getBeerClosing().toFixed(3)}
@@ -1167,17 +1280,22 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* Footer */}
-          <div className="flex justify-between items-center pt-4 border-t border-gray-200 text-xs text-gray-500">
-            <div className="flex items-center">
-              <i className="fas fa-user-edit mr-1"></i>
-              Prepared by: <span className="border-b border-gray-400 font-semibold text-gray-800 px-4 ml-2">____________________</span>
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-0 pt-4 border-t border-gray-200 text-xs sm:text-sm text-gray-500">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-0">
+              <span className="flex items-center">
+                <i className="fas fa-user-edit mr-1"></i>
+                Prepared by:
+              </span>
+              <span className="border-b border-gray-400 font-semibold text-gray-800 px-2 sm:px-4 ml-0 sm:ml-2 w-full sm:w-auto text-center sm:text-left">____________________</span>
             </div>
-            <div className="flex items-center text-gray-400">
+            <div className="flex items-center text-gray-400 text-xs sm:text-sm">
               <i className="fas fa-copyright mr-1"></i>
-              Enhanced Stock Register Pro • Workafella Infantry Road, Bengaluru
+              <span className="hidden sm:inline">Enhanced Stock Register Pro • Workafella Infantry Road, Bengaluru</span>
+              <span className="sm:hidden">Stock Register Pro</span>
             </div>
           </div>
         </div>
@@ -1185,77 +1303,79 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
       {/* Calculation Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col">
-            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-4 rounded-t-xl">
-              <h2 className="text-lg font-bold flex items-center">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[95vh] sm:max-h-[90vh] flex flex-col m-2 sm:m-0">
+            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-3 sm:p-4 rounded-t-xl">
+              <h2 className="text-base sm:text-lg font-bold flex items-center">
                 <i className="fas fa-calculator mr-2"></i> Calculate {modalData.row} {modalData.brand}
               </h2>
             </div>
-            <div className="flex-1 overflow-auto p-4">
-              <table className="w-full border-collapse border border-gray-300">
-                <thead className="bg-gray-100 sticky top-0">
-                  <tr>
-                    <th className="border border-gray-300 p-2 text-left">SL NO</th>
-                    <th className="border border-gray-300 p-2 text-left">Total Bottles</th>
-                    <th className="border border-gray-300 p-2 text-left">ML</th>
-                    <th className="border border-gray-300 p-2 text-right">Liter</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {calculationRows.map((row, index) => (
-                    <tr key={index} className="border-b">
-                      <td className="p-2 text-center font-medium">{index + 1}</td>
-                      <td className="p-2">
-                        <input
-                          type="number"
-                          className="w-full p-1 border rounded text-sm"
-                          min="0"
-                          value={row.bottles}
-                          onChange={(e) => updateCalculationRow(index, 'bottles', e.target.value)}
-                          placeholder="0"
-                        />
-                      </td>
-                      <td className="p-2">
-                        <input
-                          type="number"
-                          className="w-full p-1 border rounded text-sm"
-                          min="0"
-                          value={row.ml}
-                          onChange={(e) => updateCalculationRow(index, 'ml', e.target.value)}
-                          placeholder="750"
-                        />
-                      </td>
-                      <td className="p-2 text-right font-medium">{row.liter.toFixed(3)}</td>
+            <div className="flex-1 overflow-auto p-3 sm:p-4">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse border border-gray-300 text-xs sm:text-sm">
+                  <thead className="bg-gray-100 sticky top-0">
+                    <tr>
+                      <th className="border border-gray-300 p-2 text-left">SL NO</th>
+                      <th className="border border-gray-300 p-2 text-left">Total Bottles</th>
+                      <th className="border border-gray-300 p-2 text-left">ML</th>
+                      <th className="border border-gray-300 p-2 text-right">Liter</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {calculationRows.map((row, index) => (
+                      <tr key={index} className="border-b">
+                        <td className="p-2 text-center font-medium">{index + 1}</td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            className="w-full p-2 sm:p-1 border rounded text-sm min-h-[44px] sm:min-h-[auto]"
+                            min="0"
+                            value={row.bottles}
+                            onChange={(e) => updateCalculationRow(index, 'bottles', e.target.value)}
+                            placeholder="0"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            className="w-full p-2 sm:p-1 border rounded text-sm min-h-[44px] sm:min-h-[auto]"
+                            min="0"
+                            value={row.ml}
+                            onChange={(e) => updateCalculationRow(index, 'ml', e.target.value)}
+                            placeholder="750"
+                          />
+                        </td>
+                        <td className="p-2 text-right font-medium">{row.liter.toFixed(3)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <button
                 onClick={addCalculationRow}
-                className="mt-2 px-4 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm flex items-center"
+                className="mt-3 sm:mt-2 w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[auto]"
               >
                 <i className="fas fa-plus mr-1"></i> Add Row
               </button>
-              <div className="mt-4 p-2 bg-blue-50 border rounded text-right font-bold flex justify-between items-center">
-                <span className="text-blue-700 flex items-center">
+              <div className="mt-4 p-3 sm:p-2 bg-blue-50 border rounded text-right font-bold flex flex-col sm:flex-row justify-between items-center gap-2 sm:gap-0">
+                <span className="text-blue-700 flex items-center justify-center sm:justify-start">
                   <i className="fas fa-calculator mr-1"></i> Total Liter:
                 </span>
-                <span className="text-blue-700 text-lg">
+                <span className="text-blue-700 text-base sm:text-lg">
                   {calculationRows.reduce((sum, row) => sum + (parseFloat(row.liter) || 0), 0).toFixed(3)}
                 </span>
               </div>
             </div>
-            <div className="p-4 border-t bg-gray-50 flex justify-end gap-2 rounded-b-xl">
+            <div className="p-3 sm:p-4 border-t bg-gray-50 flex flex-col sm:flex-row justify-end gap-2 rounded-b-xl">
               <button
                 onClick={applyCalculation}
-                className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
+                className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base min-h-[44px] sm:min-h-[auto]"
               >
                 <i className="fas fa-check"></i> OK
               </button>
               <button
                 onClick={closeModal}
-                className="bg-gradient-to-r from-gray-300 to-gray-400 hover:from-gray-400 hover:to-gray-500 text-gray-800 px-6 py-2.5 rounded-xl font-bold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-2 btn-hover-lift"
+                className="w-full sm:w-auto bg-gradient-to-r from-gray-300 to-gray-400 hover:from-gray-400 hover:to-gray-500 text-gray-800 px-6 py-2.5 rounded-xl font-bold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base min-h-[44px] sm:min-h-[auto]"
               >
                 <i className="fas fa-times"></i> Cancel
               </button>

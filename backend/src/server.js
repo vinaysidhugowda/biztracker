@@ -29,18 +29,42 @@ app.use(helmet({
   contentSecurityPolicy: false, // Disable CSP to prevent HTTPS upgrade issues
   upgradeInsecureRequests: false, // Don't upgrade HTTP to HTTPS
 }));
-// CORS configuration - allow same origin (when serving frontend) and configured origins
-const allowedOrigins = process.env.CORS_ORIGIN 
+
+// CORS configuration - restrict to specific domain in production
+const productionOrigin = 'https://biztracker.duckdns.org';
+const developmentOrigins = ['http://localhost:3000', 'http://localhost:5000', 'http://43.205.232.202:5000'];
+
+// Allow custom origins from env, but override in production
+const customOrigins = process.env.CORS_ORIGIN 
   ? process.env.CORS_ORIGIN.split(',').map(origin => origin.trim())
-  : ['http://localhost:3000', 'http://43.205.232.202:5000'];
+  : [];
+
+const allowedOrigins = isProduction 
+  ? [productionOrigin, ...customOrigins.filter(origin => origin === productionOrigin || origin.startsWith('https://biztracker.duckdns.org'))]
+  : [...developmentOrigins, ...customOrigins];
 
 app.use(cors({
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl requests) or same-origin requests
-    if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://43.205.232.202')) {
-      callback(null, true);
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) {
+      return callback(null, true);
+    }
+    
+    // In production, strictly enforce allowed origins
+    if (isProduction) {
+      if (allowedOrigins.includes(origin) || origin === productionOrigin) {
+        callback(null, true);
+      } else {
+        console.warn(`⚠️  CORS blocked request from origin: ${origin}`);
+        callback(new Error('Not allowed by CORS'));
+      }
     } else {
-      callback(null, true); // Allow all for now - can be restricted in production
+      // In development, allow configured origins
+      if (allowedOrigins.includes(origin) || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+        callback(null, true);
+      } else {
+        callback(null, true); // More permissive in development
+      }
     }
   },
   credentials: true
@@ -168,6 +192,9 @@ async function startServer() {
     }
 
     app.listen(PORT, () => {
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`Server running on port ${PORT}`);
+      }
     });
   } catch (error) {
     console.error('Failed to start server:', error);

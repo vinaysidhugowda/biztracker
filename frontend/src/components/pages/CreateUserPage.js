@@ -238,7 +238,7 @@ const CreateUserPage = ({ onBack }) => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6">
+    <div className="max-w-5xl mx-auto px-2 sm:px-3">
       {/* Header */}
       <div className="flex items-center justify-between mb-6 md:mb-8">
         <div className="flex items-center gap-3 sm:gap-4">

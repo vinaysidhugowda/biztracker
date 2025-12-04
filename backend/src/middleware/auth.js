@@ -2,7 +2,22 @@ const jwt = require('jsonwebtoken');
 const redisClient = require('../database/redis');
 const { pool } = require('../database/connection');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your_jwt_secret_change_in_production';
+// Security: JWT_SECRET must be set in production
+const isProduction = process.env.NODE_ENV === 'production';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (isProduction && !JWT_SECRET) {
+  console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET is not set in production environment!');
+  console.error('❌ Server cannot start without a secure JWT_SECRET.');
+  process.exit(1);
+}
+
+if (!JWT_SECRET) {
+  console.warn('⚠️  WARNING: JWT_SECRET is not set. Using fallback for development only.');
+  console.warn('⚠️  This fallback should NEVER be used in production!');
+}
+
+const JWT_SECRET_FINAL = JWT_SECRET || 'your_jwt_secret_change_in_production';
 
 // Verify JWT token
 const authenticate = async (req, res, next) => {
@@ -20,7 +35,7 @@ const authenticate = async (req, res, next) => {
     }
 
     // Verify token
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET_FINAL);
     
     // Get user from database
     const userResult = await pool.query(

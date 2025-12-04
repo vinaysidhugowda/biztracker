@@ -7,7 +7,23 @@ const redisClient = require('../database/redis');
 const { authenticate } = require('../middleware/auth');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'your_jwt_secret_change_in_production';
+
+// Security: JWT_SECRET must be set in production
+const isProduction = process.env.NODE_ENV === 'production';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (isProduction && !JWT_SECRET) {
+  console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET is not set in production environment!');
+  console.error('❌ Server cannot start without a secure JWT_SECRET.');
+  process.exit(1);
+}
+
+if (!JWT_SECRET) {
+  console.warn('⚠️  WARNING: JWT_SECRET is not set. Using fallback for development only.');
+  console.warn('⚠️  This fallback should NEVER be used in production!');
+}
+
+const JWT_SECRET_FINAL = JWT_SECRET || 'your_jwt_secret_change_in_production';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 // Helper function to get permissions for a role from database
@@ -227,7 +243,7 @@ router.post('/login',
         isStaff: isStaff
       };
 
-      const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+      const token = jwt.sign(tokenPayload, JWT_SECRET_FINAL, { expiresIn: JWT_EXPIRES_IN });
 
       // Store session in Redis
       await redisClient.setEx(`session:${user.id}`, 7 * 24 * 60 * 60, token);
@@ -459,7 +475,7 @@ router.post('/refresh', authenticate, async (req, res, next) => {
   try {
     const newToken = jwt.sign(
       { userId: req.user.id, phone: req.user.phone },
-      JWT_SECRET,
+      JWT_SECRET_FINAL,
       { expiresIn: JWT_EXPIRES_IN }
     );
 

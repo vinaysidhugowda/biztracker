@@ -358,7 +358,7 @@ const DashboardPage = ({ onNavigate }) => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 sm:space-y-8 px-4 sm:px-6">
+    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 px-2 sm:px-3">
       {/* Welcome Header */}
       <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 rounded-2xl sm:rounded-3xl p-6 sm:p-8 md:p-10 text-white shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32"></div>

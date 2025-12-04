@@ -77,7 +77,7 @@ const Dashboard = () => {
       )}
       
       <main className={`flex-1 overflow-y-auto transition-all duration-300 ${shouldHideSidebar ? 'md:ml-0' : (sidebarOpen ? 'md:ml-0' : 'md:ml-64')}`}>
-        <div className="p-4 sm:p-6 md:p-8 min-h-full">
+        <div className="p-2 sm:p-3 md:p-4 min-h-full">
           {/* Mobile Header */}
           <div className="md:hidden mb-4 sm:mb-6 flex items-center justify-between bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-lg">
             <button

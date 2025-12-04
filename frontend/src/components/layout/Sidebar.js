@@ -39,7 +39,7 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 bg-white shadow-xl flex-col gap-6 p-6 border-r border-gray-200 z-50`}>
+      <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 bg-white shadow-xl flex-col gap-4 p-4 border-r border-gray-200 z-50`}>
         <div className="text-2xl font-extrabold text-center py-4 gradient-text relative">
           <div className="flex items-center justify-center gap-2">
             <div className="w-10 h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">

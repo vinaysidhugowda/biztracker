@@ -51,10 +51,20 @@ const UsersPage = ({ onNavigate }) => {
     }
   };
 
-  const handleDelete = async (userId) => {
+  const handleDelete = async (userId, userRoles) => {
+    // Prevent deleting admin users - check on frontend as well
+    const isAdminUser = Array.isArray(userRoles) && userRoles.some(role => role.toLowerCase() === 'admin');
+    
+    if (isAdminUser) {
+      alert('Cannot delete admin users. Admin users are protected and cannot be deleted.');
+      return;
+    }
+
     if (window.confirm('Are you sure you want to delete this user?')) {
       try {
-        await axios.delete(`${API_URL}/users/${userId}`);
+        await axios.delete(`${API_URL}/users/${userId}`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        });
         fetchUsers();
       } catch (error) {
         alert(error.response?.data?.error || 'Failed to delete user');
@@ -73,7 +83,7 @@ const UsersPage = ({ onNavigate }) => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6">
+    <div className="max-w-7xl mx-auto px-2 sm:px-3">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 md:mb-8">
         <div>
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold gradient-text mb-2 flex items-center gap-2 sm:gap-3">
@@ -137,13 +147,15 @@ const UsersPage = ({ onNavigate }) => {
                       >
                         <i className="fas fa-edit"></i> <span className="hidden sm:inline">Edit</span>
                       </button>
-                      <button
-                        onClick={() => handleDelete(user.id)}
-                        className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-red-500 to-pink-500 text-white rounded-lg hover:shadow-lg transition-all duration-300 text-xs sm:text-sm font-semibold btn-hover-lift flex items-center gap-1 sm:gap-2"
-                        aria-label="Delete user"
-                      >
-                        <i className="fas fa-trash"></i> <span className="hidden sm:inline">Delete</span>
-                      </button>
+                      {!(Array.isArray(user.roles) && user.roles.some(role => role.toLowerCase() === 'admin')) && (
+                        <button
+                          onClick={() => handleDelete(user.id, user.roles)}
+                          className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-red-500 to-pink-500 text-white rounded-lg hover:shadow-lg transition-all duration-300 text-xs sm:text-sm font-semibold btn-hover-lift flex items-center gap-1 sm:gap-2"
+                          aria-label="Delete user"
+                        >
+                          <i className="fas fa-trash"></i> <span className="hidden sm:inline">Delete</span>
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

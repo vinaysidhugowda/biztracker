@@ -465,6 +465,38 @@ router.delete('/:id', authenticate, requireAdmin(), logActivity, async (req, res
       return res.status(400).json({ error: 'Cannot delete your own account' });
     }
 
+    // Get user details before deletion to check if they are admin
+    const userResult = await pool.query(
+      'SELECT id, phone, roles FROM users WHERE id = $1',
+      [id]
+    );
+
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const userToDelete = userResult.rows[0];
+
+    // STRICTLY PREVENT DELETING ADMIN USERS
+    // Check if user has admin role
+    const userRoles = Array.isArray(userToDelete.roles) ? userToDelete.roles : [];
+    const isAdminUser = userRoles.some(role => role.toLowerCase() === 'admin');
+
+    if (isAdminUser) {
+      return res.status(403).json({ 
+        error: 'Cannot delete admin users. Admin users are protected and cannot be deleted.' 
+      });
+    }
+
+    // Additional hardcoded protection: Check super admin phone number
+    const SUPER_ADMIN_PHONE = '9845557639';
+    if (userToDelete.phone === SUPER_ADMIN_PHONE) {
+      return res.status(403).json({ 
+        error: 'Cannot delete the super admin user. This account is protected.' 
+      });
+    }
+
+    // Proceed with deletion only if user is not admin
     const result = await pool.query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
 
     if (result.rows.length === 0) {

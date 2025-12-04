@@ -70,6 +70,22 @@ body {
   animation: slideIn 0.3s ease-out;
 }
 
+/* Slide up animation for install prompt */
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(100px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.5s ease-out;
+}
+
 /* Modern Scrollbar styles */
 ::-webkit-scrollbar {
   width: 8px;
@@ -203,6 +219,14 @@ button, a, input, select, textarea {
   color: #111827;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   border-radius: 8px;
+  min-height: 44px;
+}
+
+@media (max-width: 640px) {
+  .data-input {
+    padding: 12px 8px;
+    font-size: 14px;
+  }
 }
 
 .data-input:focus {
@@ -221,6 +245,7 @@ input[type="number"]::-webkit-outer-spin-button {
 
 input[type="number"] {
   -moz-appearance: textfield;
+  appearance: textfield; /* Standard property for compatibility */
 }
 
 .calc-btn, .direct-btn {
@@ -233,6 +258,17 @@ input[type="number"] {
   font-weight: 600;
   color: white;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  min-width: 50px;
+}
+
+/* Mobile responsive buttons */
+@media (max-width: 640px) {
+  .calc-btn, .direct-btn {
+    padding: 8px 12px;
+    font-size: 11px;
+    min-width: 60px;
+    min-height: 36px;
+  }
 }
 
 .calc-btn {
@@ -284,8 +320,8 @@ input[type="number"] {
 
 /* Modern input focus ring */
 input:focus, textarea:focus, select:focus {
-  ring: 2px;
-  ring-color: rgba(67, 97, 238, 0.2);
+  outline: 2px solid rgba(67, 97, 238, 0.2);
+  outline-offset: 2px;
 }
 
 @media print {
