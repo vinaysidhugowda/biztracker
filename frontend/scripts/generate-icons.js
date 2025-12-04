@@ -79,4 +79,8 @@ async function generateIcons() {
   }
 }
 
-generateIcons();
+// Only call generateIcons if sharp is available
+// If sharp failed to load, process.exit(0) was called above, so this line is unreachable in that case
+if (sharp) {
+  generateIcons();
+}

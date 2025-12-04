@@ -24,6 +24,10 @@ const InstallPrompt = () => {
     const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
     setIsIOS(iOS);
 
+    // Check if mobile device (Android/iOS)
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+      (window.innerWidth <= 768);
+
     // Check if Chrome/Edge
     const isChromeBrowser = /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor) ||
       /Edg/.test(navigator.userAgent);
@@ -46,6 +50,7 @@ const InstallPrompt = () => {
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
       setDeferredPrompt(e);
+      console.log('beforeinstallprompt event fired - PWA is installable');
       
       if (shouldShow) {
         // Delay showing prompt by 3 seconds after page load
@@ -68,31 +73,53 @@ const InstallPrompt = () => {
 
     // Fallback: Show prompt even if beforeinstallprompt doesn't fire
     // This helps when PWA criteria are met but event doesn't fire immediately
+    // Show for both mobile and desktop - ALWAYS show if icons are missing or event doesn't fire
     if (shouldShow && !iOS) {
       // Check if service worker is registered (indicates PWA readiness)
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.ready.then(() => {
           // Wait a bit more, then show if beforeinstallprompt hasn't fired
+          // Mobile: show after 3 seconds, Desktop: show after 5 seconds
+          const delay = isMobile ? 3000 : 5000;
           fallbackTimeout = setTimeout(() => {
             setShowInstallPrompt(prev => {
               // Only show if not already shown and not in standalone mode
               const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
                 window.navigator.standalone ||
                 document.referrer.includes('android-app://');
+              // Always show if deferredPrompt is not set (icons might be missing)
+              if (!deferredPrompt && !currentStandalone) {
+                console.log('Showing install prompt (fallback - icons may be missing)');
+                return true;
+              }
               return !currentStandalone ? true : prev;
             });
-          }, 5000);
+          }, delay);
+        }).catch(() => {
+          // If service worker fails, still show prompt after delay
+          const delay = isMobile ? 3000 : 5000;
+          fallbackTimeout = setTimeout(() => {
+            const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+              window.navigator.standalone ||
+              document.referrer.includes('android-app://');
+            if (!currentStandalone) {
+              console.log('Showing install prompt (service worker not ready)');
+              setShowInstallPrompt(true);
+            }
+          }, delay);
         });
       } else {
         // Even without service worker, show after delay for manual install instructions
+        const delay = isMobile ? 3000 : 5000;
         fallbackTimeout = setTimeout(() => {
           const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
             window.navigator.standalone ||
             document.referrer.includes('android-app://');
           if (!currentStandalone) {
+            console.log('Showing install prompt (no service worker)');
             setShowInstallPrompt(true);
           }
-        }, 5000);
+        }, delay);
       }
     }
 
