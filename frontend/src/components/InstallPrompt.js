@@ -5,6 +5,7 @@ const InstallPrompt = () => {
   const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [isChrome, setIsChrome] = useState(false);
 
   useEffect(() => {
     // Check if app is already installed (standalone mode)
@@ -14,40 +15,105 @@ const InstallPrompt = () => {
     
     setIsStandalone(isStandaloneMode);
 
+    // Don't show if already installed
+    if (isStandaloneMode) {
+      return;
+    }
+
     // Check if iOS
     const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
     setIsIOS(iOS);
 
+    // Check if Chrome/Edge
+    const isChromeBrowser = /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor) ||
+      /Edg/.test(navigator.userAgent);
+    setIsChrome(isChromeBrowser);
+
     // Check if already shown install prompt (localStorage)
     const installPromptShown = localStorage.getItem('installPromptShown');
+    const lastShown = localStorage.getItem('installPromptLastShown');
+    const now = Date.now();
+    const oneDay = 24 * 60 * 60 * 1000;
+    
+    // Check if we should show prompt (not shown before or more than 24 hours passed)
+    const shouldShow = !installPromptShown || (lastShown && (now - parseInt(lastShown)) > oneDay);
+    
+    let fallbackTimeout;
+    let iosTimeout;
+    let installPromptTimeout;
     
     // Listen for beforeinstallprompt event (Android/Desktop)
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
       setDeferredPrompt(e);
       
-      // Show prompt if not already shown or if it's been more than 24 hours
-      const lastShown = localStorage.getItem('installPromptLastShown');
-      const now = Date.now();
-      const oneDay = 24 * 60 * 60 * 1000;
-      
-      if (!installPromptShown || (lastShown && (now - parseInt(lastShown)) > oneDay)) {
-        setShowInstallPrompt(true);
+      if (shouldShow) {
+        // Delay showing prompt by 3 seconds after page load
+        installPromptTimeout = setTimeout(() => {
+          setShowInstallPrompt(true);
+        }, 3000);
       }
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
     // Check if app was just installed
-    window.addEventListener('appinstalled', () => {
+    const handleAppInstalled = () => {
       console.log('PWA was installed');
       setDeferredPrompt(null);
       setShowInstallPrompt(false);
       localStorage.setItem('installPromptShown', 'true');
-    });
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    // Fallback: Show prompt even if beforeinstallprompt doesn't fire
+    // This helps when PWA criteria are met but event doesn't fire immediately
+    if (shouldShow && !iOS) {
+      // Check if service worker is registered (indicates PWA readiness)
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(() => {
+          // Wait a bit more, then show if beforeinstallprompt hasn't fired
+          fallbackTimeout = setTimeout(() => {
+            setShowInstallPrompt(prev => {
+              // Only show if not already shown and not in standalone mode
+              const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+                window.navigator.standalone ||
+                document.referrer.includes('android-app://');
+              return !currentStandalone ? true : prev;
+            });
+          }, 5000);
+        });
+      } else {
+        // Even without service worker, show after delay for manual install instructions
+        fallbackTimeout = setTimeout(() => {
+          const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone ||
+            document.referrer.includes('android-app://');
+          if (!currentStandalone) {
+            setShowInstallPrompt(true);
+          }
+        }, 5000);
+      }
+    }
+
+    // For iOS, always show after delay if not installed
+    if (iOS && shouldShow && !isStandaloneMode) {
+      iosTimeout = setTimeout(() => {
+        const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+          window.navigator.standalone ||
+          document.referrer.includes('android-app://');
+        if (!currentStandalone) {
+          setShowInstallPrompt(true);
+        }
+      }, 5000);
+    }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      if (fallbackTimeout) clearTimeout(fallbackTimeout);
+      if (iosTimeout) clearTimeout(iosTimeout);
+      if (installPromptTimeout) clearTimeout(installPromptTimeout);
     };
   }, []);
 
@@ -63,25 +129,57 @@ const InstallPrompt = () => {
         );
         return;
       }
+      
+      // For Chrome/Desktop, show manual instructions
+      if (isChrome) {
+        alert(
+          'Chrome/Desktop ನಲ್ಲಿ install ಮಾಡಲು:\n\n' +
+          '1. Address bar ನಲ್ಲಿ install icon (⊕) click ಮಾಡಿ\n' +
+          '2. ಅಥವಾ Menu (⋮) → "Install BizTracker" select ಮಾಡಿ\n' +
+          '3. "Install" button click ಮಾಡಿ'
+        );
+        return;
+      }
+      
+      // Generic instructions
+      alert(
+        'App install ಮಾಡಲು:\n\n' +
+        '1. Browser menu/open options ನೋಡಿ\n' +
+        '2. "Install" ಅಥವಾ "Add to Home Screen" option select ಮಾಡಿ\n' +
+        '3. Install button click ಮಾಡಿ'
+      );
       return;
     }
 
-    // Show the install prompt
-    deferredPrompt.prompt();
+    try {
+      // Show the install prompt
+      deferredPrompt.prompt();
 
-    // Wait for the user to respond
-    const { outcome } = await deferredPrompt.userChoice;
+      // Wait for the user to respond
+      const { outcome } = await deferredPrompt.userChoice;
 
-    if (outcome === 'accepted') {
-      console.log('User accepted the install prompt');
-      localStorage.setItem('installPromptShown', 'true');
-      localStorage.setItem('installPromptLastShown', Date.now().toString());
-    } else {
-      console.log('User dismissed the install prompt');
+      if (outcome === 'accepted') {
+        console.log('User accepted the install prompt');
+        localStorage.setItem('installPromptShown', 'true');
+        localStorage.setItem('installPromptLastShown', Date.now().toString());
+      } else {
+        console.log('User dismissed the install prompt');
+        localStorage.setItem('installPromptLastShown', Date.now().toString());
+      }
+
+      setDeferredPrompt(null);
+      setShowInstallPrompt(false);
+    } catch (error) {
+      console.error('Error showing install prompt:', error);
+      // Fallback to manual instructions
+      if (isChrome) {
+        alert(
+          'Chrome ನಲ್ಲಿ install ಮಾಡಲು:\n\n' +
+          '1. Address bar ನಲ್ಲಿ install icon (⊕) click ಮಾಡಿ\n' +
+          '2. ಅಥವಾ Menu (⋮) → "Install BizTracker" select ಮಾಡಿ'
+        );
+      }
     }
-
-    setDeferredPrompt(null);
-    setShowInstallPrompt(false);
   };
 
   const handleDismiss = () => {
