@@ -96,22 +96,62 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
-// Health check
+// Health check - Redis is optional
 app.get('/health', async (req, res) => {
   try {
-    // Check database connection
-    await pool.query('SELECT 1');
-    // Check Redis connection
-    await redisClient.ping();
+    // Check database connection (required) with timeout
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Database connection timeout')), 5000)
+      )
+    ]);
+    
+    // Get pool statistics
+    const poolStats = {
+      total: pool.totalCount || 0,
+      idle: pool.idleCount || 0,
+      waiting: pool.waitingCount || 0
+    };
+    
+    // Check Redis connection (optional)
+    let redisStatus = 'disconnected';
+    try {
+      if (redisClient.isOpen) {
+        await Promise.race([
+          redisClient.ping(),
+          new Promise((_, reject) => 
+            setTimeout(() => reject(new Error('Redis timeout')), 2000)
+          )
+        ]);
+        redisStatus = 'connected';
+      }
+    } catch (redisError) {
+      redisStatus = 'disconnected';
+      // Redis failure is not critical - app can continue without it
+    }
+    
     res.status(200).json({ 
       status: 'ok', 
       database: 'connected',
-      redis: 'connected'
+      redis: redisStatus,
+      pool: poolStats,
+      uptime: process.uptime(),
+      memory: {
+        used: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+        total: Math.round(process.memoryUsage().heapTotal / 1024 / 1024)
+      },
+      timestamp: new Date().toISOString()
     });
   } catch (error) {
-    res.status(500).json({ 
+    // Database connection failure is critical
+    console.error('⚠️  Health check failed:', error.message);
+    res.status(503).json({ 
       status: 'error', 
-      message: error.message 
+      database: 'disconnected',
+      message: error.message,
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString()
     });
   }
 });
@@ -128,14 +168,35 @@ app.use('/api/activity', activityRoutes);
 
 // Error handling middleware (must be before static file serving)
 app.use((err, req, res, next) => {
-  console.error('[ERROR HANDLER]', err.stack || err);
+  // Log error with context
+  console.error('[ERROR HANDLER]', {
+    message: err.message,
+    stack: err.stack,
+    code: err.code,
+    path: req.path,
+    method: req.method,
+    timestamp: new Date().toISOString()
+  });
+  
   const statusCode = err.status || err.statusCode || 500;
   const message = err.message || 'Internal Server Error';
   
-  res.status(statusCode).json({
-    error: message,
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack, details: err })
-  });
+  // Don't expose internal errors in production
+  const errorResponse = {
+    error: process.env.NODE_ENV === 'production' && statusCode === 500 
+      ? 'Internal Server Error' 
+      : message
+  };
+  
+  // Add stack trace and details only in development
+  if (process.env.NODE_ENV === 'development') {
+    errorResponse.stack = err.stack;
+    errorResponse.details = err;
+  }
+  
+  res.status(statusCode).json(errorResponse);
+  
+  // Don't crash - error is handled
 });
 
 // Serve static files from React app
@@ -177,50 +238,182 @@ app.use('/api/*', (req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
-// Start server
+// Start server with retry logic for database connection
 async function startServer() {
-  try {
-    // Test database connection
-    await pool.query('SELECT NOW()');
-
-    // Test Redis connection (non-blocking - app can run without Redis)
+  const MAX_RETRIES = 5;
+  const RETRY_DELAY = 3000; // 3 seconds
+  
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
     try {
-      await redisClient.ping();
-    } catch (redisError) {
-      console.warn('⚠ Redis connection failed, continuing without Redis:', redisError.message);
-      console.warn('⚠ Some features may be limited');
-    }
+      // Test database connection with timeout
+      await Promise.race([
+        pool.query('SELECT NOW()'),
+        new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Database connection timeout')), 10000)
+        )
+      ]);
+      
+      console.log('✅ Database connection established');
 
-    app.listen(PORT, () => {
-      if (process.env.NODE_ENV !== 'production') {
-        console.log(`Server running on port ${PORT}`);
+      // Test Redis connection (non-blocking - app can run without Redis)
+      try {
+        if (redisClient.isOpen) {
+          await redisClient.ping();
+          console.log('✅ Redis connection established');
+        } else {
+          console.warn('⚠️  Redis not connected, continuing without Redis');
+        }
+      } catch (redisError) {
+        console.warn('⚠️  Redis connection failed, continuing without Redis:', redisError.message);
+        console.warn('⚠️  Some features may be limited');
       }
-    });
-  } catch (error) {
-    console.error('Failed to start server:', error);
-    process.exit(1);
+
+      // Start HTTP server with keep-alive and timeout settings
+      const server = app.listen(PORT, () => {
+        console.log(`✅ Server running on port ${PORT}`);
+        if (process.env.NODE_ENV === 'production') {
+          console.log('✅ Production mode enabled');
+        }
+      });
+      
+      // Configure HTTP server for better connection handling
+      server.keepAliveTimeout = 65000; // 65 seconds (longer than default)
+      server.headersTimeout = 66000; // 66 seconds (must be > keepAliveTimeout)
+      server.maxConnections = 1000; // Maximum concurrent connections
+      
+      // Handle server errors gracefully
+      server.on('error', (error) => {
+        console.error('⚠️  Server error:', error);
+        // Don't exit - let the server try to recover
+        if (error.code === 'EADDRINUSE') {
+          console.error('❌ Port is already in use');
+          process.exit(1);
+        }
+      });
+      
+      // Monitor connection events
+      server.on('connection', (socket) => {
+        // Set socket timeout to prevent hanging connections
+        socket.setTimeout(120000); // 2 minutes
+        socket.on('timeout', () => {
+          console.warn('⚠️  Socket timeout - closing connection');
+          socket.destroy();
+        });
+      });
+      
+      // Store server reference for graceful shutdown
+      global.server = server;
+      
+      return; // Success - exit retry loop
+    } catch (error) {
+      console.error(`❌ Attempt ${attempt}/${MAX_RETRIES} failed:`, error.message);
+      
+      if (attempt < MAX_RETRIES) {
+        console.log(`⏳ Retrying in ${RETRY_DELAY / 1000} seconds...`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+      } else {
+        console.error('❌ Failed to start server after all retries');
+        console.error('❌ Please check:');
+        console.error('   1. Database is running and accessible');
+        console.error('   2. Database credentials are correct');
+        console.error('   3. Database exists and is initialized');
+        process.exit(1);
+      }
+    }
   }
 }
+
+// Handle unhandled promise rejections - CRITICAL: Prevent server crashes
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('⚠️  Unhandled Rejection at:', promise);
+  console.error('⚠️  Reason:', reason);
+  
+  // Log stack trace if available
+  if (reason && reason.stack) {
+    console.error('⚠️  Stack:', reason.stack);
+  }
+  
+  // Don't exit - log and continue to keep server running
+  // Only exit for critical database connection errors
+  if (reason && (reason.code === 'ECONNREFUSED' || reason.code === 'ENOTFOUND')) {
+    console.error('⚠️  Database connection error - will retry on next request');
+  }
+});
+
+// Handle uncaught exceptions - CRITICAL: Prevent server crashes
+process.on('uncaughtException', (error) => {
+  console.error('❌ Uncaught Exception:', error);
+  console.error('❌ Stack:', error.stack);
+  
+  // Only exit for critical errors that cannot be recovered
+  if (error.code === 'EADDRINUSE') {
+    console.error('❌ Port is already in use. Please stop the existing server or use a different port.');
+    process.exit(1);
+  }
+  
+  // For other errors, log and continue - don't crash the server
+  console.error('⚠️  Server will continue running despite error');
+});
 
 startServer();
 
 // Graceful shutdown
 async function gracefulShutdown(signal) {
-  try {
-    await pool.end();
-  } catch (error) {
-    console.error('Error closing database connection:', error);
-  }
+  console.log(`\n🛑 Received ${signal} - Starting graceful shutdown...`);
   
-  try {
-    if (redisClient.isOpen) {
-      await redisClient.quit();
+  // Close HTTP server first (stop accepting new connections)
+  if (global.server) {
+    return new Promise((resolve) => {
+      global.server.close(() => {
+        console.log('✅ HTTP server closed');
+        resolve();
+      });
+      
+      // Force close after 10 seconds
+      setTimeout(() => {
+        console.log('⚠️  Forcing server close after timeout');
+        resolve();
+      }, 10000);
+    }).then(async () => {
+      // Close database connections
+      try {
+        await pool.end();
+        console.log('✅ Database connections closed');
+      } catch (error) {
+        console.error('⚠️  Error closing database connection:', error);
+      }
+      
+      // Close Redis connection
+      try {
+        if (redisClient.isOpen) {
+          await redisClient.quit();
+          console.log('✅ Redis connection closed');
+        }
+      } catch (error) {
+        console.error('⚠️  Error closing Redis connection:', error);
+      }
+      
+      console.log('✅ Graceful shutdown complete');
+      process.exit(0);
+    });
+  } else {
+    // If server not started yet, just close connections
+    try {
+      await pool.end();
+    } catch (error) {
+      console.error('Error closing database connection:', error);
     }
-  } catch (error) {
-    console.error('Error closing Redis connection:', error);
+    
+    try {
+      if (redisClient.isOpen) {
+        await redisClient.quit();
+      }
+    } catch (error) {
+      console.error('Error closing Redis connection:', error);
+    }
+    
+    process.exit(0);
   }
-  
-  process.exit(0);
 }
 
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
