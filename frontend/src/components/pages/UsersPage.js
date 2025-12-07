@@ -1,24 +1,42 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import UserModal from '../modals/UserModal';
-import { API_URL } from '../../utils/constants';
+import { useAuth } from '../../context/AuthContext';
 
 const UsersPage = ({ onNavigate }) => {
+  const { isAdmin, backendOnline } = useAuth();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    if (isAdmin) {
+      fetchUsers();
+    } else {
+      setLoading(false);
+      setError('You do not have permission to view users');
+    }
+  }, [isAdmin]);
 
   const fetchUsers = async () => {
     try {
-      const response = await axios.get(`${API_URL}/users`);
+      setError('');
+      setLoading(true);
+      const response = await api.get('/users');
       setUsers(response.data.users || []);
     } catch (error) {
       console.error('Error fetching users:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'Failed to load users';
+      setError(errorMessage);
+      
+      // If unauthorized, user might have lost admin access
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setError('You do not have permission to view users');
+      } else if (error.isNetworkError) {
+        setError('ಸರ್ವರ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.');
+      }
     } finally {
       setLoading(false);
     }
@@ -38,9 +56,7 @@ const UsersPage = ({ onNavigate }) => {
   const handleEdit = async (user) => {
     try {
       // Fetch full user details including permissions
-      const response = await axios.get(`${API_URL}/users/${user.id}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-      });
+      const response = await api.get(`/users/${user.id}`);
       setEditingUser(response.data.user);
       setModalOpen(true);
     } catch (error) {
@@ -62,12 +78,11 @@ const UsersPage = ({ onNavigate }) => {
 
     if (window.confirm('Are you sure you want to delete this user?')) {
       try {
-        await axios.delete(`${API_URL}/users/${userId}`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-        });
+        await api.delete(`/users/${userId}`);
         fetchUsers();
       } catch (error) {
-        alert(error.response?.data?.error || 'Failed to delete user');
+        const errorMessage = error.response?.data?.error || error.message || 'Failed to delete user';
+        alert(errorMessage);
       }
     }
   };
@@ -79,7 +94,42 @@ const UsersPage = ({ onNavigate }) => {
   };
 
   if (loading) {
-    return <div className="text-center py-12">Loading...</div>;
+    return (
+      <div className="max-w-7xl mx-auto px-2 sm:px-3">
+        <div className="text-center py-12">
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mx-auto"></div>
+          <p className="mt-4 text-gray-600">Loading users...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="max-w-7xl mx-auto px-2 sm:px-3">
+        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
+          <i className="fas fa-exclamation-triangle text-red-500 text-3xl mb-3"></i>
+          <p className="text-red-700 font-semibold">You do not have permission to view users</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !backendOnline) {
+    return (
+      <div className="max-w-7xl mx-auto px-2 sm:px-3">
+        <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-6 text-center">
+          <i className="fas fa-exclamation-triangle text-yellow-500 text-3xl mb-3"></i>
+          <p className="text-yellow-700 font-semibold mb-4">{error}</p>
+          <button
+            onClick={fetchUsers}
+            className="px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -102,6 +152,18 @@ const UsersPage = ({ onNavigate }) => {
         </button>
       </div>
 
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
+          <p className="text-red-700">{error}</p>
+          <button
+            onClick={fetchUsers}
+            className="mt-2 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors text-sm"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -116,7 +178,16 @@ const UsersPage = ({ onNavigate }) => {
               </tr>
             </thead>
             <tbody>
-              {users.map((user, index) => (
+              {users.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="px-6 py-12 text-center text-gray-500">
+                    <i className="fas fa-users text-4xl mb-3 text-gray-300"></i>
+                    <p className="text-lg font-semibold">No users found</p>
+                    <p className="text-sm mt-1">Create your first user to get started</p>
+                  </td>
+                </tr>
+              ) : (
+                users.map((user, index) => (
                 <tr key={user.id} className={`border-b border-gray-100 hover:bg-gradient-to-r hover:from-primary/5 hover:to-accent/5 transition-all duration-300 ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}>
                   <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 font-semibold text-gray-800 text-sm sm:text-base">{user.name}</td>
                   <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 flex items-center gap-2 text-sm sm:text-base">
@@ -159,7 +230,8 @@ const UsersPage = ({ onNavigate }) => {
                     </div>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect } from 'react';
-import axios from 'axios';
-import { API_URL } from '../utils/constants';
+import api from '../utils/api';
+import { getErrorMessage } from '../utils/errorHandler';
+import { isBackendAvailable, checkBackendHealth } from '../utils/api';
 
 const AuthContext = createContext();
 
@@ -15,26 +16,56 @@ export const useAuth = () => {
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [backendOnline, setBackendOnline] = useState(true);
 
   useEffect(() => {
+    // Check backend health first
+    checkBackendHealth().then((health) => {
+      setBackendOnline(health.online);
+    });
+
     // Check for existing token
     const token = localStorage.getItem('token');
     if (token) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       fetchCurrentUser();
     } else {
       setLoading(false);
     }
+
+    // Periodic backend health check
+    const healthInterval = setInterval(async () => {
+      const health = await checkBackendHealth();
+      setBackendOnline(health.online);
+    }, 10000); // Check every 10 seconds
+
+    return () => clearInterval(healthInterval);
   }, []);
 
   const fetchCurrentUser = async () => {
     try {
-      const response = await axios.get(`${API_URL}/auth/me`);
+      // Check if backend is available
+      if (!isBackendAvailable()) {
+        const health = await checkBackendHealth();
+        if (!health.online) {
+          setBackendOnline(false);
+          setLoading(false);
+          // Keep token for retry when backend comes back
+          return;
+        }
+      }
+
+      const response = await api.get('/auth/me');
       setUser(response.data.user);
+      setBackendOnline(true);
     } catch (error) {
-      localStorage.removeItem('token');
-      delete axios.defaults.headers.common['Authorization'];
-      setUser(null);
+      // Only clear token if it's an auth error, not network error
+      if (error.response?.status === 401) {
+        localStorage.removeItem('token');
+        setUser(null);
+      } else if (error.isNetworkError) {
+        // Backend is offline, keep token and user state
+        setBackendOnline(false);
+      }
     } finally {
       setLoading(false);
     }
@@ -42,33 +73,56 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (phone, password, selectedRole) => {
     try {
-      const response = await axios.post(`${API_URL}/auth/login`, { 
+      // Check backend health before login
+      if (!isBackendAvailable()) {
+        const health = await checkBackendHealth();
+        if (!health.online) {
+          setBackendOnline(false);
+          return {
+            success: false,
+            error: 'ಸರ್ವರ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.'
+          };
+        }
+      }
+
+      const response = await api.post('/auth/login', { 
         phone, 
         password, 
         selected_role: selectedRole 
       });
       const { token, user } = response.data;
       localStorage.setItem('token', token);
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       setUser(user);
+      setBackendOnline(true);
       return { success: true };
     } catch (error) {
+      setBackendOnline(isBackendAvailable());
+      
+      // Provide user-friendly error message
+      const errorMessage = error.isNetworkError 
+        ? 'ಸರ್ವರ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.'
+        : getErrorMessage(error) || error.response?.data?.error || 'ಲಾಗಿನ್ ವಿಫಲವಾಗಿದೆ';
+      
       return {
         success: false,
-        error: error.response?.data?.error || 'Login failed'
+        error: errorMessage
       };
     }
   };
 
   const logout = async () => {
     try {
-      await axios.post(`${API_URL}/auth/logout`);
+      // Try to logout on backend if available
+      if (isBackendAvailable()) {
+        await api.post('/auth/logout');
+      }
     } catch (error) {
       console.error('Logout error:', error);
+      // Continue with local logout even if backend fails
     } finally {
       localStorage.removeItem('token');
-      delete axios.defaults.headers.common['Authorization'];
       setUser(null);
+      setBackendOnline(true); // Reset status for next login
     }
   };
 
@@ -92,6 +146,7 @@ export const AuthProvider = ({ children }) => {
     login,
     logout,
     isAuthenticated: !!user,
+    backendOnline,
     isAdmin: user?.currentRole === 'Admin' || user?.roles?.some(r => r.toLowerCase() === 'admin') || user?.isAdmin || false,
     isManager: user?.currentRole === 'Manager' || user?.roles?.some(r => r.toLowerCase() === 'manager') || user?.isManager || false,
     isStaff: user?.currentRole === 'Staff' || user?.roles?.some(r => r.toLowerCase() === 'staff') || false,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const InstallPrompt = () => {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -6,6 +6,8 @@ const InstallPrompt = () => {
   const [isIOS, setIsIOS] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isChrome, setIsChrome] = useState(false);
+  // Use ref to track if beforeinstallprompt has fired (avoids closure issue)
+  const beforeInstallPromptFiredRef = useRef(false);
 
   useEffect(() => {
     // Check if app is already installed (standalone mode)
@@ -50,6 +52,7 @@ const InstallPrompt = () => {
     const handleBeforeInstallPrompt = (e) => {
       e.preventDefault();
       setDeferredPrompt(e);
+      beforeInstallPromptFiredRef.current = true; // Mark that event has fired
       console.log('beforeinstallprompt event fired - PWA is installable');
       
       if (shouldShow) {
@@ -65,6 +68,7 @@ const InstallPrompt = () => {
       console.log('PWA was installed');
       setDeferredPrompt(null);
       setShowInstallPrompt(false);
+      beforeInstallPromptFiredRef.current = false; // Reset ref for future checks
       localStorage.setItem('installPromptShown', 'true');
     };
 
@@ -87,9 +91,10 @@ const InstallPrompt = () => {
               const currentStandalone = window.matchMedia('(display-mode: standalone)').matches ||
                 window.navigator.standalone ||
                 document.referrer.includes('android-app://');
-              // Always show if deferredPrompt is not set (icons might be missing)
-              if (!deferredPrompt && !currentStandalone) {
-                console.log('Showing install prompt (fallback - icons may be missing)');
+              // Bug 1 Fix: Use ref to check if beforeinstallprompt has fired (avoids closure issue)
+              // Only show fallback if the event hasn't fired yet
+              if (!beforeInstallPromptFiredRef.current && !currentStandalone) {
+                console.log('Showing install prompt (fallback - beforeinstallprompt not fired)');
                 return true;
               }
               return !currentStandalone ? true : prev;
@@ -141,6 +146,8 @@ const InstallPrompt = () => {
       if (fallbackTimeout) clearTimeout(fallbackTimeout);
       if (iosTimeout) clearTimeout(iosTimeout);
       if (installPromptTimeout) clearTimeout(installPromptTimeout);
+      // Reset ref on cleanup to ensure fresh state on remount
+      beforeInstallPromptFiredRef.current = false;
     };
   }, []);
 
@@ -196,8 +203,11 @@ const InstallPrompt = () => {
 
       setDeferredPrompt(null);
       setShowInstallPrompt(false);
+      beforeInstallPromptFiredRef.current = false; // Reset ref after install attempt
     } catch (error) {
       console.error('Error showing install prompt:', error);
+      // Reset ref on error to allow fallback to work
+      beforeInstallPromptFiredRef.current = false;
       // Fallback to manual instructions
       if (isChrome) {
         alert(
@@ -211,6 +221,7 @@ const InstallPrompt = () => {
 
   const handleDismiss = () => {
     setShowInstallPrompt(false);
+    beforeInstallPromptFiredRef.current = false; // Reset ref when dismissed to allow fallback on next visit
     localStorage.setItem('installPromptShown', 'true');
     localStorage.setItem('installPromptLastShown', Date.now().toString());
   };
@@ -260,4 +271,3 @@ const InstallPrompt = () => {
 };
 
 export default InstallPrompt;
-

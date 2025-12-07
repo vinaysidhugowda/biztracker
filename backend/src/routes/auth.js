@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const { pool } = require('../database/connection');
 const redisClient = require('../database/redis');
+const { safeSetEx, safeDel } = require('../database/redis');
 const { authenticate } = require('../middleware/auth');
 
 const router = express.Router();
@@ -245,8 +246,8 @@ router.post('/login',
 
       const token = jwt.sign(tokenPayload, JWT_SECRET_FINAL, { expiresIn: JWT_EXPIRES_IN });
 
-      // Store session in Redis
-      await redisClient.setEx(`session:${user.id}`, 7 * 24 * 60 * 60, token);
+      // Store session in Redis (optional - app works without Redis)
+      await safeSetEx(`session:${user.id}`, 7 * 24 * 60 * 60, token);
 
       // Log activity
       await pool.query(
@@ -355,12 +356,12 @@ router.post('/change-password',
         if (decoded?.exp) {
           const ttl = decoded.exp - Math.floor(Date.now() / 1000);
           if (ttl > 0) {
-            await redisClient.setEx(`blacklist:${token}`, ttl, '1');
+            await safeSetEx(`blacklist:${token}`, ttl, '1');
           }
         }
       }
 
-      await redisClient.del(`session:${req.user.id}`);
+      await safeDel(`session:${req.user.id}`);
 
       await pool.query(
         'INSERT INTO activity_logs (user_id, action, module, details, ip_address, user_agent) VALUES ($1, $2, $3, $4, $5, $6)',
@@ -387,17 +388,17 @@ router.post('/logout', authenticate, async (req, res, next) => {
     const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
     
     if (token) {
-      // Blacklist token in Redis
+      // Blacklist token in Redis (optional)
       const decoded = jwt.decode(token);
       if (decoded && decoded.exp) {
         const ttl = decoded.exp - Math.floor(Date.now() / 1000);
         if (ttl > 0) {
-          await redisClient.setEx(`blacklist:${token}`, ttl, '1');
+          await safeSetEx(`blacklist:${token}`, ttl, '1');
         }
       }
       
-      // Remove session
-      await redisClient.del(`session:${req.user.id}`);
+      // Remove session (optional)
+      await safeDel(`session:${req.user.id}`);
     }
 
     // Log activity
@@ -479,7 +480,7 @@ router.post('/refresh', authenticate, async (req, res, next) => {
       { expiresIn: JWT_EXPIRES_IN }
     );
 
-    await redisClient.setEx(`session:${req.user.id}`, 7 * 24 * 60 * 60, newToken);
+    await safeSetEx(`session:${req.user.id}`, 7 * 24 * 60 * 60, newToken);
 
     res.json({ token: newToken });
   } catch (error) {

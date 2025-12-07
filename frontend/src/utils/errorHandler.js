@@ -4,7 +4,12 @@
  * @returns {string} - User-friendly error message
  */
 export const getErrorMessage = (error) => {
-  if (!error) return 'An unexpected error occurred';
+  if (!error) return 'ಅನಿರೀಕ್ಷಿತ ದೋಷ ಸಂಭವಿಸಿದೆ';
+
+  // Handle network errors (backend offline)
+  if (error.isNetworkError || error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
+    return error.message || 'ಸರ್ವರ್ ಸಂಪರ್ಕವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
+  }
 
   // Handle axios response errors
   if (error.response) {
@@ -29,25 +34,37 @@ export const getErrorMessage = (error) => {
     
     // HTTP status specific messages
     if (error.response.status === 401) {
-      return 'Authentication failed. Please login again.';
+      return 'ದಯವಿಟ್ಟು ಮತ್ತೆ ಲಾಗ್ ಇನ್ ಆಗಿ.';
     }
     if (error.response.status === 403) {
-      return 'You do not have permission to perform this action.';
+      return 'ನೀವು ಈ ಕ್ರಿಯೆಯನ್ನು ನಿರ್ವಹಿಸಲು ಅನುಮತಿ ಹೊಂದಿಲ್ಲ.';
     }
     if (error.response.status === 404) {
-      return 'Resource not found.';
+      return 'ಡೇಟಾ ಕಂಡುಬಂದಿಲ್ಲ.';
     }
     if (error.response.status === 500) {
-      return 'Server error. Please try again later.';
+      return 'ಸರ್ವರ್ ದೋಷ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
     }
+    if (error.response.status === 503) {
+      return 'ಸರ್ವರ್ ಅನುಪಲಬ್ಧವಾಗಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಪ್ರಯತ್ನಿಸಿ.';
+    }
+  }
+  
+  // Connection timeout
+  if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+    return 'ಸಂಪರ್ಕ ಸಮಯ ಮೀರಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.';
   }
   
   // Network errors
   if (error.message) {
+    // Check if it's already in Kannada
+    if (error.message.includes('ಸರ್ವರ್') || error.message.includes('ಸಂಪರ್ಕ')) {
+      return error.message;
+    }
     return error.message;
   }
   
-  return 'An unexpected error occurred';
+  return 'ಅನಿರೀಕ್ಷಿತ ದೋಷ ಸಂಭವಿಸಿದೆ';
 };
 
 /**

@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const redisClient = require('../database/redis');
+const { safeGet } = require('../database/redis');
 const { pool } = require('../database/connection');
 
 // Security: JWT_SECRET must be set in production
@@ -28,8 +29,8 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    // Check if token is blacklisted (logged out)
-    const isBlacklisted = await redisClient.get(`blacklist:${token}`);
+    // Check if token is blacklisted (logged out) - Redis is optional
+    const isBlacklisted = await safeGet(`blacklist:${token}`);
     if (isBlacklisted) {
       return res.status(401).json({ error: 'Token invalid' });
     }
