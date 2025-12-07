@@ -17,6 +17,7 @@ const pool = new Pool({
   keepAliveInitialDelayMillis: 10000,
   // Additional settings for better connection management
   allowExitOnIdle: false, // Don't exit when pool is idle
+  ssl: { rejectUnauthorized: false }
 });
 
 // Monitor pool statistics periodically (for debugging)
