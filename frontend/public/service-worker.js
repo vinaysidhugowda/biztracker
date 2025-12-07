@@ -1,4 +1,4 @@
-const CACHE_NAME = 'biztracker-v1';
+const CACHE_NAME = 'biztracker-v2';
 const urlsToCache = [
   '/',
   '/static/css/main.css',
