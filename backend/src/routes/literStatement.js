@@ -81,34 +81,47 @@ router.get('/',
 
       const result = await pool.query(query, params);
       
-      // Get totals for each statement
-      const statementsWithTotals = await Promise.all(
-        result.rows.map(async (statement) => {
-          const itemsResult = await pool.query(
-            'SELECT * FROM statement_items WHERE statement_id = $1',
-            [statement.id]
-          );
-          
-          const items = itemsResult.rows;
-          const totals = calculateStatementTotals(items);
-          
-          // Calculate beer total separately
-          const beerItem = items.find(item => item.category === 'Beer');
-          const beerTotal = beerItem ? (parseFloat(beerItem.opening) + parseFloat(beerItem.purchase)) : 0;
-          
-          return {
-            ...statement,
-            totals: {
-              opening: totals.opening.toFixed(3),
-              purchase: totals.purchase.toFixed(3),
-              total: (totals.opening + totals.purchase).toFixed(3),
-              sales: totals.sales.toFixed(3),
-              closing: totals.closing.toFixed(3),
-              beer: beerTotal.toFixed(3)
-            }
-          };
-        })
+      // Optimize: Fetch all items in one query instead of N+1 queries
+      if (result.rows.length === 0) {
+        return res.json({ statements: [] });
+      }
+      
+      const statementIds = result.rows.map(s => s.id);
+      const itemsResult = await pool.query(
+        'SELECT * FROM statement_items WHERE statement_id = ANY($1::int[])',
+        [statementIds]
       );
+      
+      // Group items by statement_id
+      const itemsByStatement = {};
+      itemsResult.rows.forEach(item => {
+        if (!itemsByStatement[item.statement_id]) {
+          itemsByStatement[item.statement_id] = [];
+        }
+        itemsByStatement[item.statement_id].push(item);
+      });
+      
+      // Calculate totals for each statement
+      const statementsWithTotals = result.rows.map(statement => {
+        const items = itemsByStatement[statement.id] || [];
+        const totals = calculateStatementTotals(items);
+        
+        // Calculate beer total separately
+        const beerItem = items.find(item => item.category === 'Beer');
+        const beerTotal = beerItem ? (parseFloat(beerItem.opening) + parseFloat(beerItem.purchase)) : 0;
+        
+        return {
+          ...statement,
+          totals: {
+            opening: totals.opening.toFixed(3),
+            purchase: totals.purchase.toFixed(3),
+            total: (totals.opening + totals.purchase).toFixed(3),
+            sales: totals.sales.toFixed(3),
+            closing: totals.closing.toFixed(3),
+            beer: beerTotal.toFixed(3)
+          }
+        };
+      });
       
       res.json({ statements: statementsWithTotals });
     } catch (error) {

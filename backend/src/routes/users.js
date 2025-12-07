@@ -15,30 +15,36 @@ router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next
        ORDER BY created_at DESC`
     );
     
-    // Get permissions for each user
-    const usersWithPermissions = await Promise.all(
-      result.rows.map(async (user) => {
-        const permissionsResult = await pool.query(
-          `SELECT role, module, permissions 
-           FROM user_role_permissions 
-           WHERE user_id = $1`,
-          [user.id]
-        );
-        
-        const permissions = {};
-        permissionsResult.rows.forEach(row => {
-          if (!permissions[row.role]) {
-            permissions[row.role] = {};
-          }
-          permissions[row.role][row.module] = row.permissions;
-        });
-        
-        return {
-          ...user,
-          permissions: permissions
-        };
-      })
+    // Optimize: Fetch all permissions in one query instead of N+1 queries
+    if (result.rows.length === 0) {
+      return res.json({ users: [] });
+    }
+    
+    const userIds = result.rows.map(u => u.id);
+    const permissionsResult = await pool.query(
+      `SELECT user_id, role, module, permissions 
+       FROM user_role_permissions 
+       WHERE user_id = ANY($1::int[])`,
+      [userIds]
     );
+    
+    // Group permissions by user_id
+    const permissionsByUser = {};
+    permissionsResult.rows.forEach(row => {
+      if (!permissionsByUser[row.user_id]) {
+        permissionsByUser[row.user_id] = {};
+      }
+      if (!permissionsByUser[row.user_id][row.role]) {
+        permissionsByUser[row.user_id][row.role] = {};
+      }
+      permissionsByUser[row.user_id][row.role][row.module] = row.permissions;
+    });
+    
+    // Map users with their permissions
+    const usersWithPermissions = result.rows.map(user => ({
+      ...user,
+      permissions: permissionsByUser[user.id] || {}
+    }));
     
     res.json({ users: usersWithPermissions });
   } catch (error) {
