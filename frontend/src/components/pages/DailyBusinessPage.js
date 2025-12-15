@@ -25,6 +25,11 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     salary_payment: '',
     other_expenses: ''
   });
+  const initialExpenseRows = [
+    { reason: 'Salary Payment', amount: '' },
+    { reason: 'Food Expense', amount: '' }
+  ];
+  const [expenses, setExpenses] = useState(initialExpenseRows);
 
   // Records state
   const [records, setRecords] = useState([]);
@@ -332,6 +337,68 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     }));
   };
 
+  const parseExpenseDetails = (details) => {
+    if (Array.isArray(details)) return details;
+    if (typeof details === 'string') {
+      try {
+        const parsed = JSON.parse(details);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  };
+
+  const sanitizeExpenseRows = (rows = []) => {
+    if (!Array.isArray(rows)) return [];
+    const limitReasonWords = (text = '', maxWords = 100) => {
+      const words = text.toString().trim().split(/\s+/);
+      return words.slice(0, maxWords).join(' ');
+    };
+    return rows
+      .map(row => {
+        const reason = limitReasonWords(row.reason || row.name || '');
+        const amount = parseNum(row.amount);
+        return {
+          reason: reason.trim(),
+          amount: Number.isFinite(amount) && amount >= 0 ? amount : 0
+        };
+      })
+      .filter(row => row.reason || row.amount > 0);
+  };
+
+  const getExpenseTotal = (rows = []) => {
+    return sanitizeExpenseRows(rows).reduce((sum, row) => sum + (parseNum(row.amount) || 0), 0);
+  };
+
+  const handleExpenseChange = (index, field, value) => {
+    setExpenses(prev => {
+      const next = [...prev];
+      const updated = { ...(next[index] || { reason: '', amount: '' }) };
+      if (field === 'reason') {
+        const words = value.toString().trim().split(/\s+/).slice(0, 100).join(' ');
+        updated[field] = words;
+      } else {
+        updated[field] = value;
+      }
+      next[index] = updated;
+      return next;
+    });
+  };
+
+  const addExpenseRow = () => {
+    setExpenses(prev => [...prev, { reason: '', amount: '' }]);
+  };
+
+  const removeExpenseRow = (index) => {
+    if (index === 0 || index === 1) return; // keep Salary and Food rows
+    setExpenses(prev => {
+      const next = prev.filter((_, idx) => idx !== index);
+      return next.length ? next : [{ reason: '', amount: '' }];
+    });
+  };
+
 
   const calculateTotals = () => {
     const opening = parseNum(formData.opening_balance);
@@ -339,17 +406,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     const gpay = parseNum(formData.gpay);
     const debit = parseNum(formData.debit_card);
     const credit = parseNum(formData.credit_card);
-    const excise = parseNum(formData.excise_person);
-    const police = parseNum(formData.police_person);
-    const food = parseNum(formData.food);
-    const salary = parseNum(formData.salary_payment);
-    const otherExpenses = parseNum(formData.other_expenses);
+    const expenseTotal = getExpenseTotal(expenses);
 
     const businessIncome = cash + gpay + debit + credit;
     const totalIncome = opening + businessIncome;
-    const coreExpenses = excise + police + food + salary;
-    const totalExpenses = coreExpenses + otherExpenses;
-    const netProfit = (opening + businessIncome) - coreExpenses;
+    const totalExpenses = expenseTotal;
+    const netProfit = (opening + businessIncome) - totalExpenses;
     const closing = totalIncome - totalExpenses;
 
     return {
@@ -368,6 +430,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       const token = localStorage.getItem('token');
       const totals = calculateTotals();
 
+      const cleanedExpenses = sanitizeExpenseRows(expenses);
+
       const payload = {
         business_date: formData.business_date,
         opening_balance: parseNum(formData.opening_balance),
@@ -375,11 +439,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         gpay: parseNum(formData.gpay),
         debit_card: parseNum(formData.debit_card),
         credit_card: parseNum(formData.credit_card),
-        excise_person: parseNum(formData.excise_person),
-        police_person: parseNum(formData.police_person),
-        food: parseNum(formData.food),
-        salary_payment: parseNum(formData.salary_payment),
-        other_expenses: parseNum(formData.other_expenses)
+        expenses: cleanedExpenses,
+        other_expenses: totals.totalExpenses
       };
 
       if (editingRecord) {
@@ -417,6 +478,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       salary_payment: '',
       other_expenses: ''
     });
+    setExpenses(initialExpenseRows);
     setEditingRecord(null);
     setShowForm(false);
     setOpeningBalanceMeta({
@@ -425,6 +487,38 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       loading: false,
       error: null
     });
+  };
+
+  const buildExpensesFromRecord = (record) => {
+    if (!record) return initialExpenseRows;
+    const existing = parseExpenseDetails(record.other_expenses_details);
+    const mapped = existing.map(item => ({
+      reason: item.reason || item.name || '',
+      amount: item.amount ?? ''
+    }));
+
+    const ensureMandatory = (list) => {
+      const hasSalary = list.some(item => (item.reason || '').toLowerCase() === 'salary payment');
+      const hasFood = list.some(item => (item.reason || '').toLowerCase() === 'food expense');
+      const next = [...list];
+      if (!hasSalary) next.unshift({ reason: 'Salary Payment', amount: '' });
+      if (!hasFood) next.unshift({ reason: 'Food Expense', amount: '' });
+      return next;
+    };
+
+    if (mapped.length) {
+      return ensureMandatory(mapped);
+    }
+
+    const legacy = [
+      { reason: 'Excise Person', amount: record.excise_person },
+      { reason: 'Police Person', amount: record.police_person },
+      { reason: 'Food', amount: record.food },
+      { reason: 'Salary Payment', amount: record.salary_payment },
+      { reason: 'Other Expenses', amount: record.other_expenses }
+    ].filter(item => parseNum(item.amount) > 0);
+
+    return ensureMandatory(legacy.length ? legacy : []);
   };
 
   const handleEdit = (record) => {
@@ -441,6 +535,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       salary_payment: record.salary_payment || '',
       other_expenses: record.other_expenses || ''
     });
+    setExpenses(buildExpensesFromRecord(record));
     setEditingRecord(record);
     setShowForm(true);
     setOpeningBalanceMeta({
@@ -511,6 +606,22 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       const rowHeight = 7;
       const totalWidth = colWidths.reduce((a, b) => a + b, 0);
 
+      const expenseRows = (() => {
+        const list = parseExpenseDetails(data.other_expenses_details);
+        if (list.length) {
+        const mapped = list.map(item => [
+          item.reason || item.name || 'Expense',
+          formatAmountForPdf(item.amount)
+        ]);
+          mapped.push(['Total Expenses', formatAmountForPdf(data.total_expenses || data.other_expenses)]);
+          return mapped;
+        }
+
+        return [
+          ['Total Expenses', formatAmountForPdf(data.total_expenses || data.other_expenses)]
+        ];
+      })();
+
       const sections = [
         {
           title: 'INCOME DETAILS',
@@ -529,14 +640,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
           title: 'EXPENSE DETAILS',
           color: [255, 220, 220],
           textColor: [150, 0, 0],
-          rows: [
-            ['Excise Person Expense', formatAmountForPdf(data.excise_person)],
-            ['Police Person Expense', formatAmountForPdf(data.police_person)],
-            ['Food Expense', formatAmountForPdf(data.food)],
-            ['Salary Payment', formatAmountForPdf(data.salary_payment)],
-            ['Other Expenses', formatAmountForPdf(data.other_expenses)],
-            ['Total Expenses', formatAmountForPdf(data.total_expenses)]
-          ]
+          rows: expenseRows
         },
         {
           title: 'SUMMARY',
@@ -721,6 +825,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const totals = calculateTotals();
+  const viewingExpenses = viewingRecord ? buildExpensesFromRecord(viewingRecord) : [];
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3 md:px-4 py-2 sm:py-3">
@@ -923,81 +1028,55 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     <i className="fas fa-receipt text-xs sm:text-sm"></i> Business Expenses
                   </h5>
                   <div className="space-y-3 sm:space-y-4">
-                    <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-user-shield text-[9px] sm:text-[10px]"></i> <span>Excise Person Expense</span>
-                      </label>
-                      <input
-                        type="number"
-                        name="excise_person"
-                        value={formData.excise_person}
-                        onChange={handleInputChange}
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-shield-alt text-[9px] sm:text-[10px]"></i> <span>Police Person Expense</span>
-                      </label>
-                      <input
-                        type="number"
-                        name="police_person"
-                        value={formData.police_person}
-                        onChange={handleInputChange}
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-utensils text-[9px] sm:text-[10px]"></i> <span>Food Expense</span>
-                      </label>
-                      <input
-                        type="number"
-                        name="food"
-                        value={formData.food}
-                        onChange={handleInputChange}
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-money-check text-[9px] sm:text-[10px]"></i> <span>Salary Payment</span>
-                      </label>
-                      <input
-                        type="number"
-                        name="salary_payment"
-                        value={formData.salary_payment}
-                        onChange={handleInputChange}
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-paper-plane text-[9px] sm:text-[10px]"></i> <span>Other Expenses</span>
-                      </label>
-                      <input
-                        type="number"
-                        name="other_expenses"
-                        value={formData.other_expenses}
-                        onChange={handleInputChange}
-                        min="0"
-                        step="0.01"
-                        placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
-                    </div>
+                    {expenses.map((expense, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 sm:gap-3 items-center">
+                        <div className="col-span-7 sm:col-span-7">
+                          <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
+                            <i className="fas fa-clipboard-list text-[9px] sm:text-[10px]"></i> <span>Reason</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={expense.reason}
+                            onChange={(e) => handleExpenseChange(idx, 'reason', e.target.value)}
+                            placeholder="Enter reason"
+                            className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                          />
+                        </div>
+                        <div className="col-span-5 sm:col-span-4">
+                          <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
+                            <i className="fas fa-rupee-sign text-[9px] sm:text-[10px]"></i> <span>Amount</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={expense.amount}
+                            onChange={(e) => handleExpenseChange(idx, 'amount', e.target.value)}
+                            placeholder="0.00"
+                            className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee] text-right"
+                          />
+                        </div>
+                        <div className="col-span-12 sm:col-span-1 flex justify-end pt-4 sm:pt-6">
+                          {idx > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeExpenseRow(idx)}
+                              className="h-9 w-9 flex items-center justify-center rounded-md border border-[#e6e9ef] text-[#ef4444] hover:bg-[#ffecec] transition"
+                              aria-label="Remove expense row"
+                            >
+                              <i className="fas fa-trash-alt"></i>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={addExpenseRow}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-primary bg-white border border-primary/20 rounded-lg hover:bg-primary/5 transition"
+                    >
+                      <i className="fas fa-plus"></i> Add Expense
+                    </button>
                   </div>
                 </div>
                 <div className="space-y-2 sm:space-y-3">
@@ -1456,53 +1535,23 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 <h5 className="text-base font-semibold text-[#ef4444] mb-4 flex items-center gap-2">
                   <i className="fas fa-arrow-down"></i> Business Expenses
                 </h5>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                      <i className="fas fa-user-tie"></i> Excise Person
-                    </label>
-                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
-                      {formatRupee(viewingRecord.excise_person || '0')}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                      <i className="fas fa-user-shield"></i> Police Person
-                    </label>
-                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
-                      {formatRupee(viewingRecord.police_person || '0')}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                      <i className="fas fa-utensils"></i> Food
-                    </label>
-                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
-                      {formatRupee(viewingRecord.food || '0')}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                      <i className="fas fa-money-check-alt"></i> Salary Payment
-                    </label>
-                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
-                      {formatRupee(viewingRecord.salary_payment || '0')}
-                    </div>
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                      <i className="fas fa-receipt"></i> Other Expenses
-                    </label>
-                    <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
-                      {formatRupee(viewingRecord.other_expenses || '0')}
-                    </div>
-                  </div>
+                <div className="space-y-2">
+                  {viewingExpenses.length ? (
+                    viewingExpenses.map((exp, idx) => (
+                      <div key={idx} className="flex items-center justify-between bg-white rounded-lg p-3 border border-gray-200">
+                        <div className="text-sm font-semibold text-gray-700">{exp.reason || 'Expense'}</div>
+                        <div className="text-lg font-bold text-gray-800">{formatRupee(exp.amount || 0)}</div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-sm text-gray-500">No expenses recorded</div>
+                  )}
                 </div>
                 <div className="mt-4 bg-gradient-to-b from-[#fee2e2] to-[#fecaca] border border-[#ef4444]/10 rounded-xl p-4">
                   <div className="flex justify-between items-center">
                     <span className="text-sm font-semibold text-[#ef4444]">Total Expenses</span>
                     <span className="text-lg font-bold text-[#ef4444]">
-                      {formatRupee(viewingRecord.total_expenses || '0')}
+                      {formatRupee(viewingRecord.total_expenses || viewingRecord.other_expenses || '0')}
                     </span>
                   </div>
                 </div>

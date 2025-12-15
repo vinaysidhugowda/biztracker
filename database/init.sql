@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS daily_business (
     food DECIMAL(15,2) DEFAULT 0,
     salary_payment DECIMAL(15,2) DEFAULT 0,
     other_expenses DECIMAL(15,2) DEFAULT 0,
+    other_expenses_details JSONB DEFAULT '[]',
     total_income DECIMAL(15,2) DEFAULT 0,
     total_expenses DECIMAL(15,2) DEFAULT 0,
     net_profit DECIMAL(15,2) DEFAULT 0,

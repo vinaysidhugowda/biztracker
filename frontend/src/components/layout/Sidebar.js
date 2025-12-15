@@ -56,13 +56,13 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
               <li key={item.id}>
                 <button
                   onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 group relative ${
+                  className={`w-full flex items-center gap-2 px-4 py-3.5 rounded-xl transition-all duration-300 group relative ${
                     (item.page && activePage === item.page)
                       ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg shadow-primary/30'
                       : 'bg-gray-50 text-gray-700 hover:bg-gradient-to-r hover:from-primary/10 hover:to-accent/10 hover:text-primary hover:shadow-md'
                   }`}
                 >
-                  <i className={`${item.icon} mr-3 text-lg ${(item.page && activePage === item.page) ? 'text-white' : 'text-primary group-hover:scale-110'} transition-transform duration-300`}></i>
+                  <i className={`${item.icon} text-lg ${(item.page && activePage === item.page) ? 'text-white' : 'text-primary group-hover:scale-110'} transition-transform duration-300`}></i>
                   <span className="font-semibold text-sm">{item.label}</span>
                   {(item.page && activePage === item.page) && (
                     <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-white rounded-l-full"></div>
@@ -132,13 +132,13 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
               <li key={item.id}>
                 <button
                   onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center px-4 py-3.5 rounded-xl transition-all duration-300 ${
+                  className={`w-full flex items-center gap-2 px-4 py-3.5 rounded-xl transition-all duration-300 ${
                     (item.page && activePage === item.page)
                       ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg'
                       : 'bg-gray-50 text-gray-700 hover:bg-primary/10 hover:text-primary'
                   }`}
                 >
-                  <i className={`${item.icon} mr-3 text-lg`}></i>
+                  <i className={`${item.icon} text-lg`}></i>
                   <span className="font-semibold text-sm">{item.label}</span>
                 </button>
               </li>

@@ -193,24 +193,33 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         const purchaseVal = brand.purchase ?? brand.receipt;
         const purchase = purchaseVal === 0 ? 0 : (purchaseVal || '');
         
+        const closingVal = brand.closingBalance ?? brand.closing_balance;
+        const closingBalance = closingVal === 0 ? 0 : (closingVal ?? '');
         const salesVal = brand.sales;
         const sales = salesVal === 0 ? 0 : (salesVal || '');
         
         // Calculate totals using numeric values (treat empty as 0 for calculation)
         const openingNum = openingBalance === '' ? 0 : (typeof openingBalance === 'number' ? openingBalance : parseInt(openingBalance, 10) || 0);
         const purchaseNum = purchase === '' ? 0 : (typeof purchase === 'number' ? purchase : parseInt(purchase, 10) || 0);
-        const salesNum = sales === '' ? 0 : (typeof sales === 'number' ? sales : parseInt(sales, 10) || 0);
         const total = openingNum + purchaseNum;
-        const closingBalance = Math.max(0, total - salesNum);
 
-        const invoicePriceVal = brand.invoicePrice ?? brand.invoice_price;
-        const invoicePrice = invoicePriceVal === 0 ? 0 : (invoicePriceVal || '');
-        
-        const mrpPriceVal = brand.mrpPrice ?? brand.mrp_price;
-        const mrpPrice = mrpPriceVal === 0 ? 0 : (mrpPriceVal || '');
-        
+        // Prefer provided closing balance and derive sales from it; otherwise derive closing from sales
+        let closingNum = closingBalance === '' ? null : (typeof closingBalance === 'number' ? closingBalance : parseInt(closingBalance, 10) || 0);
+        let salesNum = sales === '' ? 0 : (typeof sales === 'number' ? sales : parseInt(sales, 10) || 0);
+
+        if (closingNum !== null && !Number.isNaN(closingNum)) {
+          closingNum = Math.max(0, closingNum);
+          salesNum = Math.max(0, total - closingNum);
+        } else {
+          salesNum = Math.max(0, salesNum);
+          closingNum = Math.max(0, total - salesNum);
+        }
+
         const sellingPriceVal = brand.sellingPrice ?? brand.selling_price;
         const sellingPrice = sellingPriceVal === 0 ? 0 : (sellingPriceVal || '');
+
+        const sellingNum = sellingPrice === '' ? 0 : (typeof sellingPrice === 'number' ? sellingPrice : parseFloat(sellingPrice) || 0);
+        const salesIncome = parseFloat((salesNum * sellingNum).toFixed(2));
 
         return {
           id: brand.brandId ?? brand.brand_id ?? brand.id ?? null,
@@ -221,11 +230,12 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           openingBalance,
           purchase,
           total,
-          sales,
-          closingBalance,
-          invoicePrice,
-          mrpPrice,
-          sellingPrice
+          sales: salesNum,
+          closingBalance: closingNum,
+          invoicePrice: brand.invoicePrice ?? brand.invoice_price ?? '',
+          mrpPrice: brand.mrpPrice ?? brand.mrp_price ?? '',
+          sellingPrice,
+          salesIncome
         };
       });
     });
@@ -543,11 +553,23 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             const purchase = brand.purchase === '' || brand.purchase === null || brand.purchase === undefined
               ? 0
               : (typeof brand.purchase === 'number' ? brand.purchase : parseInt(brand.purchase, 10) || 0);
-            const sales = brand.sales === '' || brand.sales === null || brand.sales === undefined
+            const total = opening + purchase;
+
+            const closingInput = brand.closingBalance === '' || brand.closingBalance === null || brand.closingBalance === undefined
+              ? null
+              : (typeof brand.closingBalance === 'number' ? brand.closingBalance : parseInt(brand.closingBalance, 10) || 0);
+            let sales = brand.sales === '' || brand.sales === null || brand.sales === undefined
               ? 0
               : (typeof brand.sales === 'number' ? brand.sales : parseInt(brand.sales, 10) || 0);
-            const total = opening + purchase;
-            const closing = Math.max(0, total - sales);
+
+            let closing = closingInput;
+            if (closingInput !== null && !Number.isNaN(closingInput)) {
+              closing = Math.max(0, closingInput);
+              sales = Math.max(0, total - closing);
+            } else {
+              sales = Math.max(0, sales);
+              closing = Math.max(0, total - sales);
+            }
 
             const invoicePrice = brand.invoicePrice === '' || brand.invoicePrice === null || brand.invoicePrice === undefined
               ? 0
@@ -564,6 +586,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               : (typeof brand.sellingPrice === 'number'
                 ? brand.sellingPrice
                 : parseFloat(brand.sellingPrice) || 0);
+            const salesIncome = parseFloat(((sales || 0) * sellingPrice).toFixed(2));
 
             return {
               brandId: brand.brandId || brand.id || null,
@@ -577,7 +600,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               closingBalance: closing,
               invoicePrice: parseFloat(invoicePrice.toFixed(2)),
               mrpPrice: parseFloat(mrpPrice.toFixed(2)),
-              sellingPrice: parseFloat(sellingPrice.toFixed(2))
+              sellingPrice: parseFloat(sellingPrice.toFixed(2)),
+              salesIncome
             };
           });
         }
@@ -663,6 +687,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           total: openingBalance,
           sales: '',
           closingBalance: openingBalance,
+          salesIncome: 0,
           invoicePrice: brand.invoice_price || '',
           mrpPrice: brand.mrp_price || '',
           sellingPrice: brand.selling_price || ''
@@ -731,14 +756,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
       // Handle empty values - store as empty string for display, but use 0 for calculations
       if (value === '' || value === null || value === undefined) {
-        if (['openingBalance', 'purchase', 'sales'].includes(field)) {
+        if (['openingBalance', 'purchase', 'sales', 'closingBalance'].includes(field)) {
           brand[field] = '';
         } else if (['invoicePrice', 'mrpPrice', 'sellingPrice'].includes(field)) {
           brand[field] = '';
         } else {
           brand[field] = value;
         }
-      } else if (['openingBalance', 'purchase', 'sales'].includes(field)) {
+      } else if (['openingBalance', 'purchase', 'sales', 'closingBalance'].includes(field)) {
         const parsed = parseInt(value, 10);
         // Ensure non-negative integers
         if (Number.isNaN(parsed) || parsed < 0) {
@@ -765,12 +790,29 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       const purchase = brand.purchase === '' || brand.purchase === null || brand.purchase === undefined 
         ? 0 
         : (typeof brand.purchase === 'number' ? brand.purchase : parseInt(brand.purchase, 10) || 0);
-      const sales = brand.sales === '' || brand.sales === null || brand.sales === undefined 
+      const salesRaw = brand.sales === '' || brand.sales === null || brand.sales === undefined 
         ? 0 
         : (typeof brand.sales === 'number' ? brand.sales : parseInt(brand.sales, 10) || 0);
+      const closingRaw = brand.closingBalance === '' || brand.closingBalance === null || brand.closingBalance === undefined
+        ? null
+        : (typeof brand.closingBalance === 'number' ? brand.closingBalance : parseInt(brand.closingBalance, 10) || 0);
+      const sellingRaw = brand.sellingPrice === '' || brand.sellingPrice === null || brand.sellingPrice === undefined
+        ? 0
+        : (typeof brand.sellingPrice === 'number' ? brand.sellingPrice : parseFloat(brand.sellingPrice) || 0);
       
       brand.total = opening + purchase;
-      brand.closingBalance = Math.max(0, brand.total - sales);
+
+      if (field === 'closingBalance' || (closingRaw !== null && !Number.isNaN(closingRaw))) {
+        const closing = Math.max(0, closingRaw ?? 0);
+        brand.closingBalance = closing;
+        brand.sales = Math.max(0, brand.total - closing);
+      } else {
+        const sales = Math.max(0, salesRaw);
+        brand.sales = sales;
+        brand.closingBalance = Math.max(0, brand.total - sales);
+      }
+
+      brand.salesIncome = parseFloat(((brand.sales || 0) * sellingRaw).toFixed(2));
 
       categoryBrands[index] = brand;
 
@@ -784,6 +826,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const getCategoryTotals = (categoryName) => {
     const brands = currentStockState[categoryName] || [];
     return brands.reduce((sum, brand) => sum + (brand.closingBalance || 0), 0);
+  };
+
+  const getCategorySalesIncome = (categoryName) => {
+    const brands = currentStockState[categoryName] || [];
+    return brands.reduce((sum, brand) => sum + (brand.salesIncome || 0), 0);
   };
 
   // Excel-like input handlers
@@ -1055,11 +1102,10 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     <th>Opening</th>
                     <th>Purchase</th>
                     <th>Total</th>
-                    <th>Sales</th>
-                    <th>Closing</th>
-                    <th>Invoice Price</th>
-                    <th>MRP Price</th>
-                    <th>Selling Price</th>
+                  <th>Sales</th>
+                  <th>Closing</th>
+                  <th>Selling Price</th>
+                  <th>Sales Income</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1070,9 +1116,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             let catTotalAll = 0;
             let catTotalSales = 0;
             let catTotalClosing = 0;
-            let catTotalInvoiceValue = 0;
-            let catTotalMRPValue = 0;
-            let catTotalSellingValue = 0;
+            let catTotalSalesIncome = 0;
 
             brands.forEach(brand => {
               const opening = brand.openingBalance ?? 0;
@@ -1080,9 +1124,10 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               const totalValue = brand.total ?? (opening + purchase);
               const sales = brand.sales ?? 0;
               const closing = brand.closingBalance ?? Math.max(0, totalValue - sales);
-              const invoicePrice = brand.invoicePrice !== undefined && brand.invoicePrice !== null ? brand.invoicePrice : 0;
-              const mrpPrice = brand.mrpPrice !== undefined && brand.mrpPrice !== null ? brand.mrpPrice : 0;
               const sellingPrice = brand.sellingPrice !== undefined && brand.sellingPrice !== null ? brand.sellingPrice : 0;
+              const salesIncome = brand.salesIncome !== undefined && brand.salesIncome !== null
+                ? brand.salesIncome
+                : parseFloat((sales * sellingPrice).toFixed(2));
 
               content += `
                 <tr>
@@ -1093,9 +1138,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   <td>${totalValue}</td>
                   <td>${sales}</td>
                   <td>${closing}</td>
-                  <td>${invoicePrice.toFixed(2)}</td>
-                  <td>${mrpPrice.toFixed(2)}</td>
                   <td>${sellingPrice.toFixed(2)}</td>
+                  <td>${salesIncome.toFixed(2)}</td>
                 </tr>
               `;
 
@@ -1104,9 +1148,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               catTotalAll += totalValue;
               catTotalSales += sales;
               catTotalClosing += closing;
-              catTotalInvoiceValue += (invoicePrice * closing);
-              catTotalMRPValue += (mrpPrice * closing);
-              catTotalSellingValue += (sellingPrice * closing);
+              catTotalSalesIncome += salesIncome;
             });
             
             content += `
@@ -1117,9 +1159,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   <td><strong>${catTotalAll}</strong></td>
                   <td><strong>${catTotalSales}</strong></td>
                   <td><strong>${catTotalClosing}</strong></td>
-                  <td><strong>${catTotalInvoiceValue.toFixed(2)}</strong></td>
-                  <td><strong>${catTotalMRPValue.toFixed(2)}</strong></td>
-                  <td><strong>${catTotalSellingValue.toFixed(2)}</strong></td>
+                  <td><strong>-</strong></td>
+                  <td><strong>${catTotalSalesIncome.toFixed(2)}</strong></td>
                 </tr>
             `;
             
@@ -1749,9 +1790,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Total</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Sales</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Closing Balance</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Invoice Price</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>MRP Price</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Selling Price</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Sales Income</th>
                   {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                     <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Actions</th>
                   )}
@@ -1761,7 +1801,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 {filteredBrands.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={isViewMode ? 11 : (currentRecordId ? (hasPermission('stock_check', 'edit') ? 12 : 11) : (hasPermission('stock_check', 'create') ? 12 : 11))}
+                      colSpan={(10 + ((!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) ? 1 : 0))}
                       style={{ textAlign: 'center', padding: '32px', color: '#777', fontSize: '12px' }}
                     >
                       {searchTerm ? 'No brands match your search.' : 'No brands found. Use + Add Brand to add.'}
@@ -1905,18 +1945,23 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                         {brand.total ?? 0}
                       </td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
+                        <div style={{ width: '100%', padding: isViewMode ? '10px 12px' : '6px 8px', border: '1px solid #e5e7eb', borderRadius: '8px', backgroundColor: '#f9fafb', color: '#111827', fontSize: '13px', textAlign: 'right' }}>
+                          {brand.sales ?? 0}
+                        </div>
+                      </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                         <input
                           type="number"
                           min="0"
-                          value={brand.sales === 0 || brand.sales === null || brand.sales === undefined ? '' : brand.sales}
+                          value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
                           onChange={(e) => {
                             const val = e.target.value;
                             if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, idx, 'sales', val === '-' ? '' : val);
+                              updateBrandField(activeCategoryName, idx, 'closingBalance', val === '-' ? '' : val);
                             } else {
                               const parsed = parseInt(val, 10);
                               if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'sales', parsed);
+                                updateBrandField(activeCategoryName, idx, 'closingBalance', parsed);
                               }
                             }
                           }}
@@ -1940,92 +1985,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           }}
                           onFocus={handleInputFocus}
                           onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'sales', 'invoicePrice')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
-                      </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
-                        {brand.closingBalance ?? 0}
-                      </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={brand.invoicePrice === 0 || brand.invoicePrice === null || brand.invoicePrice === undefined ? '' : brand.invoicePrice}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '') {
-                              updateBrandField(activeCategoryName, idx, 'invoicePrice', '');
-                            } else {
-                              const parsed = parseFloat(val);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'invoicePrice', parsed);
-                              }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'invoicePrice', 'mrpPrice')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
-                      </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={brand.mrpPrice === 0 || brand.mrpPrice === null || brand.mrpPrice === undefined ? '' : brand.mrpPrice}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '') {
-                              updateBrandField(activeCategoryName, idx, 'mrpPrice', '');
-                            } else {
-                              const parsed = parseFloat(val);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'mrpPrice', parsed);
-                              }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'mrpPrice', 'sellingPrice')}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'closingBalance', 'sellingPrice')}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -2070,6 +2030,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
+                        {brand.salesIncome ?? 0}
+                      </td>
                       {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                           <button
@@ -2097,6 +2060,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               </tbody>
             </table>
             )}
+          </div>
+
+          {/* Sales Income Total */}
+          <div style={{ textAlign: 'right', marginTop: '8px', fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
+            Total Sales Income: {getCategorySalesIncome(activeCategoryName || '')?.toFixed(2) ?? '0.00'}
           </div>
 
           {/* Footer */}

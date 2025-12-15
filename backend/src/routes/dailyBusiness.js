@@ -5,29 +5,76 @@ const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestr
 
 const router = express.Router();
 
-// Calculate totals
+const limitReasonWords = (text = '', maxWords = 100) => {
+  if (!text) return '';
+  const words = text.toString().trim().split(/\s+/);
+  return words.slice(0, maxWords).join(' ');
+};
+
+// Normalize dynamic expenses list and totals
+function normalizeExpenses(expensesInput, dataFallback = {}) {
+  let expenses = [];
+
+  if (Array.isArray(expensesInput)) {
+    expenses = expensesInput;
+  } else if (typeof expensesInput === 'string') {
+    try {
+      const parsed = JSON.parse(expensesInput);
+      if (Array.isArray(parsed)) expenses = parsed;
+    } catch (_) {
+      expenses = [];
+    }
+  } else if (Array.isArray(dataFallback.other_expenses_details)) {
+    expenses = dataFallback.other_expenses_details;
+  }
+
+  // Fallback to legacy fixed expenses if no dynamic entries are provided
+  if (!expenses.length) {
+    const legacy = [
+      { reason: 'Excise Person', amount: parseFloat(dataFallback.excise_person) || 0 },
+      { reason: 'Police Person', amount: parseFloat(dataFallback.police_person) || 0 },
+      { reason: 'Food', amount: parseFloat(dataFallback.food) || 0 },
+      { reason: 'Salary Payment', amount: parseFloat(dataFallback.salary_payment) || 0 },
+      { reason: 'Other Expenses', amount: parseFloat(dataFallback.other_expenses) || 0 }
+    ].filter(item => item.amount > 0);
+    expenses = legacy;
+  }
+
+  const normalized = expenses
+    .map(exp => {
+      const amount = parseFloat(exp.amount);
+      const safeAmount = Number.isFinite(amount) && amount >= 0 ? amount : 0;
+      const reason = limitReasonWords(exp.reason || '').trim();
+      return {
+        reason: reason || 'Expense',
+        amount: parseFloat(safeAmount.toFixed(2))
+      };
+    })
+    .filter(exp => exp.amount > 0 || exp.reason);
+
+  const total = normalized.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+
+  return { normalizedExpenses: normalized, expensesTotal: parseFloat(total.toFixed(2)) };
+}
+
+// Calculate totals using dynamic expenses
 function calculateTotals(data) {
   const opening = parseFloat(data.opening_balance) || 0;
   const cash = parseFloat(data.cash) || 0;
   const gpay = parseFloat(data.gpay) || 0;
   const debitCard = parseFloat(data.debit_card) || 0;
   const creditCard = parseFloat(data.credit_card) || 0;
-  const excise = parseFloat(data.excise_person) || 0;
-  const police = parseFloat(data.police_person) || 0;
-  const food = parseFloat(data.food) || 0;
-  const salary = parseFloat(data.salary_payment) || 0;
-  const otherExpenses = parseFloat(data.other_expenses) || 0;
+
+  const { normalizedExpenses, expensesTotal } = normalizeExpenses(data.expenses || data.other_expenses_details, data);
 
   // Business income (excluding opening balance)
   const businessIncome = cash + gpay + debitCard + creditCard;
   // Total income (including opening balance)
   const totalIncome = opening + businessIncome;
-  // Core expenses (for net profit calculation)
-  const coreExpenses = excise + police + food + salary;
-  // Total expenses (including other expenses)
-  const totalExpenses = coreExpenses + otherExpenses;
-  // Net profit = (Opening + Business Income) - Core Expenses (excluding other expenses)
-  const netProfit = (opening + businessIncome) - coreExpenses;
+  // Total expenses from dynamic list (or legacy fallback)
+  const totalExpenses = expensesTotal;
+  // Net profit = (Opening + Business Income) - Expenses
+  const netProfit = (opening + businessIncome) - totalExpenses;
   // Closing balance = Total Income - Total Expenses
   const closingBalance = totalIncome - totalExpenses;
 
@@ -36,7 +83,9 @@ function calculateTotals(data) {
     totalIncome, 
     totalExpenses, 
     netProfit,
-    closingBalance 
+    closingBalance,
+    expensesTotal,
+    expensesDetails: normalizedExpenses
   };
 }
 
@@ -178,11 +227,9 @@ router.post('/',
     body('gpay').optional().isFloat({ min: 0 }),
     body('debit_card').optional().isFloat({ min: 0 }),
     body('credit_card').optional().isFloat({ min: 0 }),
-    body('excise_person').optional().isFloat({ min: 0 }),
-    body('police_person').optional().isFloat({ min: 0 }),
-    body('food').optional().isFloat({ min: 0 }),
-    body('salary_payment').optional().isFloat({ min: 0 }),
-    body('other_expenses').optional().isFloat({ min: 0 })
+    body('expenses').optional().isArray(),
+    body('expenses.*.reason').optional().isString(),
+    body('expenses.*.amount').optional().isFloat({ min: 0 })
   ],
   async (req, res, next) => {
     try {
@@ -199,12 +246,11 @@ router.post('/',
         gpay = 0,
         debit_card = 0,
         credit_card = 0,
-        excise_person = 0,
-        police_person = 0,
-        food = 0,
-        salary_payment = 0,
-        other_expenses = 0
+        expenses = []
       } = req.body;
+
+      const { normalizedExpenses, expensesTotal } = normalizeExpenses(expenses, req.body);
+      const other_expenses = expensesTotal;
 
       // Check if record already exists for this date and user
       const existing = await pool.query(
@@ -229,24 +275,21 @@ router.post('/',
         gpay,
         debit_card,
         credit_card,
-        excise_person,
-        police_person,
-        food,
-        salary_payment,
-        other_expenses
+        other_expenses,
+        other_expenses_details: normalizedExpenses
       });
 
       // Insert record
       const result = await pool.query(
         `INSERT INTO daily_business (
           user_id, business_date, opening_balance, cash, gpay, debit_card, credit_card,
-          excise_person, police_person, food, salary_payment, other_expenses,
+          excise_person, police_person, food, salary_payment, other_expenses, other_expenses_details,
           total_income, total_expenses, net_profit, closing_balance
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         RETURNING *`,
         [
           req.user.id, business_date, finalOpeningBalance, cash, gpay, debit_card, credit_card,
-          excise_person, police_person, food, salary_payment, other_expenses,
+          0, 0, 0, 0, other_expenses, JSON.stringify(normalizedExpenses),
           totalIncome, totalExpenses, netProfit, closingBalance
         ]
       );
@@ -278,11 +321,9 @@ router.put('/:id',
     body('gpay').optional().isFloat({ min: 0 }),
     body('debit_card').optional().isFloat({ min: 0 }),
     body('credit_card').optional().isFloat({ min: 0 }),
-    body('excise_person').optional().isFloat({ min: 0 }),
-    body('police_person').optional().isFloat({ min: 0 }),
-    body('food').optional().isFloat({ min: 0 }),
-    body('salary_payment').optional().isFloat({ min: 0 }),
-    body('other_expenses').optional().isFloat({ min: 0 })
+    body('expenses').optional().isArray(),
+    body('expenses.*.reason').optional().isString(),
+    body('expenses.*.amount').optional().isFloat({ min: 0 })
   ],
   async (req, res, next) => {
     try {
@@ -314,6 +355,16 @@ router.put('/:id',
         ...req.body
       };
 
+      const { normalizedExpenses, expensesTotal } = normalizeExpenses(req.body.expenses || record.other_expenses_details, updatedData);
+
+      // Ensure legacy columns are not carrying stale values when using dynamic expenses
+      updatedData.other_expenses = expensesTotal;
+      updatedData.other_expenses_details = normalizedExpenses;
+      updatedData.excise_person = 0;
+      updatedData.police_person = 0;
+      updatedData.food = 0;
+      updatedData.salary_payment = 0;
+
       // Calculate totals
       const { businessIncome, totalIncome, totalExpenses, netProfit, closingBalance } = calculateTotals(updatedData);
 
@@ -323,8 +374,9 @@ router.put('/:id',
           business_date = $1, opening_balance = $2, cash = $3, gpay = $4,
           debit_card = $5, credit_card = $6, excise_person = $7,
           police_person = $8, food = $9, salary_payment = $10, other_expenses = $11,
-          total_income = $12, total_expenses = $13, net_profit = $14, closing_balance = $15
-        WHERE id = $16
+          other_expenses_details = $12,
+          total_income = $13, total_expenses = $14, net_profit = $15, closing_balance = $16
+        WHERE id = $17
         RETURNING *`,
         [
           updatedData.business_date || record.business_date,
@@ -333,11 +385,12 @@ router.put('/:id',
           updatedData.gpay ?? record.gpay,
           updatedData.debit_card ?? record.debit_card,
           updatedData.credit_card ?? record.credit_card,
-          updatedData.excise_person ?? record.excise_person,
-          updatedData.police_person ?? record.police_person,
-          updatedData.food ?? record.food,
-          updatedData.salary_payment ?? record.salary_payment,
+          0,
+          0,
+          0,
+          0,
           updatedData.other_expenses ?? (record.other_expenses || 0),
+          JSON.stringify(normalizedExpenses),
           totalIncome,
           totalExpenses,
           netProfit,
