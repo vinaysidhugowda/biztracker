@@ -43,6 +43,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const itemsPerPage = 5;
 
   // Filter state
+  const [showFilters, setShowFilters] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -1097,9 +1098,23 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         </div>
       )}
 
+      {/* Search with Filter Button */}
+      {!showForm && (
+        <div className="mb-4 md:mb-6">
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className="w-full sm:w-auto px-6 py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-sm font-bold rounded-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift"
+          >
+            <i className={`fas ${showFilters ? 'fa-times' : 'fa-search'}`}></i>
+            <span>{showFilters ? 'Hide Filters' : 'Search with Filter'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Filters */}
-      <div className="bg-white rounded-xl md:rounded-2xl p-5 md:p-6 shadow-lg mb-6 md:mb-8">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5 mb-5">
+      {showFilters && !showForm && (
+        <div className="bg-white rounded-xl md:rounded-2xl p-5 md:p-6 shadow-lg mb-6 md:mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5 mb-5">
           <div className="flex flex-col space-y-2">
             <label className="block text-sm font-semibold text-[#7b8aa3] flex items-center gap-2">
               <i className="fas fa-calendar-alt text-sm"></i> <span>Start Date</span>
@@ -1149,7 +1164,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
             <i className="fas fa-download"></i> <span>Export All as PDF</span>
           </button>
         </div>
-      </div>
+        </div>
+      )}
 
       {/* Records Table */}
       <div className="bg-white rounded-xl md:rounded-2xl p-5 md:p-6 shadow-lg overflow-x-auto">
