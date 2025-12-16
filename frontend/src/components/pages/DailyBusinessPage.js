@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage, formatRupee, formatDate, parseNum } from '../../utils/errorHandler';
-import { API_URL } from '../../utils/constants';
 
 const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const { hasPermission } = useAuth();
@@ -145,19 +144,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         error: null
       }));
 
-      const token = localStorage.getItem('token');
-      if (!token) {
-        setOpeningBalanceMeta({
-          autoApplied: false,
-          sourceDate: null,
-          loading: false,
-          error: 'Authentication required'
-        });
-        return;
-      }
-
-      const response = await axios.get(`${API_URL}/daily-business/opening-balance`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/daily-business/opening-balance', {
         params: { business_date: date }
       });
 
@@ -196,7 +183,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         error: errorMessage
       });
     }
-  }, [API_URL, editingRecord]);
+  }, [editingRecord]);
 
   useEffect(() => {
     if (showForm && !editingRecord) {
@@ -213,11 +200,6 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     try {
       loadingRef.current = true;
       setLoading(true);
-      const token = localStorage.getItem('token');
-      if (!token) {
-        console.error('No authentication token found');
-        return;
-      }
       
       // Build query parameters
       const params = {};
@@ -228,8 +210,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         params.endDate = endDateParam;
       }
       
-      const response = await axios.get(`${API_URL}/daily-business`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/daily-business', {
         params: params
       });
       
@@ -427,7 +408,6 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const token = localStorage.getItem('token');
       const totals = calculateTotals();
 
       const cleanedExpenses = sanitizeExpenseRows(expenses);
@@ -444,14 +424,10 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       };
 
       if (editingRecord) {
-        await axios.put(`${API_URL}/daily-business/${editingRecord.id}`, payload, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await api.put(`/daily-business/${editingRecord.id}`, payload);
         alert('Record updated successfully!');
       } else {
-        await axios.post(`${API_URL}/daily-business`, payload, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await api.post('/daily-business', payload);
         alert('Record created successfully!');
       }
 
@@ -551,10 +527,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     if (!window.confirm('Are you sure you want to delete this record?')) return;
 
     try {
-      const token = localStorage.getItem('token');
-      await axios.delete(`${API_URL}/daily-business/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.delete(`/daily-business/${id}`);
       alert('Record deleted successfully!');
       loadRecords();
     } catch (error) {

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
-import { API_URL } from '../../utils/constants';
 // Import html2pdf dynamically to avoid SSR issues
 let html2pdf;
 if (typeof window !== 'undefined') {
@@ -111,11 +110,9 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       if (view === 'register' && !currentStatementId && formData.month) {
         try {
           const [year, month] = formData.month.split('-');
-          const token = localStorage.getItem('token');
           
-          const response = await axios.get(
-            `${API_URL}/liter-statements/previous-closing/${month}/${year}`,
-            { headers: { Authorization: `Bearer ${token}` } }
+          const response = await api.get(
+            `/liter-statements/previous-closing/${month}/${year}`
           );
 
           if (response.data.closingBalances) {
@@ -172,16 +169,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const loadStatements = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      if (!token) {
-        console.error('No authentication token found');
-        alert('You are not authenticated. Please log in again.');
-        setStatements([]);
-        return;
-      }
-      const response = await axios.get(`${API_URL}/liter-statements`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get('/liter-statements');
       setStatements(response.data.statements || []);
     } catch (error) {
       console.error('Error loading statements:', error);
@@ -209,7 +197,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const loadStatement = async (id) => {
     try {
       setLoading(true);
-      const response = await axios.get(`${API_URL}/liter-statements/${id}`);
+      const response = await api.get(`/liter-statements/${id}`);
       const { statement, items } = response.data;
       
       // Parse month and year
@@ -380,10 +368,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       setLoading(true);
       
       if (currentStatementId) {
-        await axios.put(`${API_URL}/liter-statements/${currentStatementId}`, payload);
+        await api.put(`/liter-statements/${currentStatementId}`, payload);
         alert('Statement updated successfully!');
       } else {
-        await axios.post(`${API_URL}/liter-statements`, payload);
+        await api.post('/liter-statements', payload);
         alert('Statement saved successfully!');
       }
 
@@ -403,7 +391,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     }
 
     try {
-      await axios.delete(`${API_URL}/liter-statements/${id}`);
+      await api.delete(`/liter-statements/${id}`);
       loadStatements();
       alert('Statement deleted successfully!');
     } catch (error) {

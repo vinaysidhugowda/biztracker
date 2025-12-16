@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import AddBrandModal from '../AddBrandModal';
-import { API_URL } from '../../utils/constants';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -109,10 +108,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   const fetchCategories = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/stock/categories`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get('/stock/categories');
       // Filter to only the 10 categories we need, in the correct order
       const allCategories = response.data.categories || [];
       const orderedCategories = categoryOrder.map(name => 
@@ -129,16 +125,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const loadRecords = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      if (!token) {
-        console.error('No authentication token found');
-        alert('You are not authenticated. Please log in again.');
-        setRecords([]);
-        return;
-      }
-      const response = await axios.get(`${API_URL}/stock/check-records`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get('/stock/check-records');
       setRecords(response.data.records || []);
     } catch (error) {
       console.error('Error loading records:', error);
@@ -248,14 +235,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
     try {
       setTemplateLoading(true);
-      const token = localStorage.getItem('token');
-      if (!token) {
-        alert('You are not authenticated. Please log in again.');
-        return;
-      }
-
-      const response = await axios.get(`${API_URL}/stock/check-template`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await api.get('/stock/check-template', {
         params: { checkDate: targetDate }
       });
 
@@ -306,11 +286,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   };
 
   const persistCategoryPreferences = async (categoryId, brandIds) => {
-    const token = localStorage.getItem('token');
-    await axios.put(
-      `${API_URL}/stock/brand-preferences/${categoryId}`,
-      { brandIds },
-      { headers: { Authorization: `Bearer ${token}` } }
+    await api.put(
+      `/stock/brand-preferences/${categoryId}`,
+      { brandIds }
     );
   };
 
@@ -341,10 +319,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   const viewRecord = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/stock/check-records/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get(`/stock/check-records/${id}`);
       
       const record = response.data.record;
       if (!record) {
@@ -399,10 +374,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   const editRecord = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/stock/check-records/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get(`/stock/check-records/${id}`);
       
       const record = response.data.record;
       if (!record) {
@@ -461,14 +433,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     }
     
     try {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        alert('You are not authenticated. Please log in again.');
-        return;
-      }
-      await axios.delete(`${API_URL}/stock/check-records/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.delete(`/stock/check-records/${id}`);
       loadRecords();
     } catch (error) {
       console.error('Error deleting record:', error);
@@ -619,16 +584,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       };
 
       const endpoint = currentRecordId
-        ? `${API_URL}/stock/check-records/${currentRecordId}`
-        : `${API_URL}/stock/check-records`;
+        ? `/stock/check-records/${currentRecordId}`
+        : '/stock/check-records';
 
-      const method = currentRecordId ? 'put' : 'post';
-
-      await axios[method](
-        endpoint,
-        payload,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      if (currentRecordId) {
+        await api.put(endpoint, payload);
+      } else {
+        await api.post(endpoint, payload);
+      }
 
       alert(currentRecordId ? 'Stock check updated successfully!' : 'Stock check saved successfully!');
       showRecordsList();
@@ -977,10 +940,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   const printRecord = async (id) => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/stock/check-records/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await api.get(`/stock/check-records/${id}`);
       
       const record = response.data.record;
       if (!record) {
