@@ -72,7 +72,7 @@ app.use(cors({
 
 // Rate limiting - keep strict limits in production, skip for local dev
 const RATE_LIMIT_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS || `${15 * 60 * 1000}`, 10);
-const RATE_LIMIT_MAX = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
+const RATE_LIMIT_MAX = parseInt(process.env.RATE_LIMIT_MAX || '5000', 10);
 const enableRateLimit = process.env.ENABLE_RATE_LIMIT !== 'false' && isProduction;
 
 if (enableRateLimit) {
