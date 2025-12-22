@@ -8,6 +8,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [mlFilter, setMlFilter] = useState('');
 
   useEffect(() => {
     if (isOpen && categoryId) {
@@ -73,9 +74,14 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
     }
   };
 
-  const filteredBrands = brands.filter(brand =>
-    brand.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredBrands = brands.filter(brand => {
+    const matchesSearch = brand.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesMl = !mlFilter || (brand.size && brand.size.toLowerCase().includes(mlFilter.toLowerCase()));
+    return matchesSearch && matchesMl;
+  });
+  
+  // Get unique ML values from brands for filter dropdown
+  const uniqueMlValues = [...new Set(brands.map(b => b.size).filter(Boolean))].sort();
 
   if (!isOpen) return null;
 
@@ -164,37 +170,63 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
             </button>
           </div>
           
-          {/* Search */}
-          <input
-            type="text"
-            placeholder="Search brands..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '12px 16px',
-              borderRadius: '8px',
-              border: '1px solid #d1d5db',
-              outline: 'none',
-              fontSize: '14px',
-              boxSizing: 'border-box'
-            }}
-            onFocus={(e) => {
-              e.target.style.borderColor = '#3b82f6';
-              e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-            }}
-            onBlur={(e) => {
-              e.target.style.borderColor = '#d1d5db';
-              e.target.style.boxShadow = 'none';
-            }}
-          />
+          {/* Search and Filters */}
+          <div style={{ display: 'flex', gap: '10px', marginBottom: '12px' }}>
+            <input
+              type="text"
+              placeholder="Search brands..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              style={{
+                flex: 1,
+                padding: '12px 16px',
+                borderRadius: '8px',
+                border: '1px solid #d1d5db',
+                outline: 'none',
+                fontSize: '14px',
+                boxSizing: 'border-box'
+              }}
+              onFocus={(e) => {
+                e.target.style.borderColor = '#3b82f6';
+                e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
+              }}
+              onBlur={(e) => {
+                e.target.style.borderColor = '#d1d5db';
+                e.target.style.boxShadow = 'none';
+              }}
+            />
+            <select
+              value={mlFilter}
+              onChange={(e) => setMlFilter(e.target.value)}
+              style={{
+                padding: '12px 16px',
+                borderRadius: '8px',
+                border: '1px solid #d1d5db',
+                outline: 'none',
+                fontSize: '14px',
+                minWidth: '140px',
+                backgroundColor: '#ffffff',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="">All ML/LTR</option>
+              {uniqueMlValues.map(ml => (
+                <option key={ml} value={ml}>{ml}</option>
+              ))}
+            </select>
+          </div>
           
           <p style={{
-            margin: '8px 0 0 0',
+            margin: '0',
             fontSize: '14px',
             color: '#6b7280'
           }}>
             {selectedBrands.length} brand(s) selected
+            {excludeBrandIds.length > 0 && (
+              <span style={{ marginLeft: '8px', color: '#f59e0b', fontSize: '12px' }}>
+                <i className="fas fa-info-circle"></i> {excludeBrandIds.length} brand(s) already added
+              </span>
+            )}
           </p>
         </div>
 
@@ -226,7 +258,11 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
               gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
               gap: '12px'
             }}>
-              {filteredBrands.map((brand) => (
+              {filteredBrands.map((brand) => {
+                const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
+                const isExcluded = excludeBrandIds.includes(brand.id);
+                
+                return (
                 <label
                   key={brand.id}
                   style={{
@@ -234,18 +270,19 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
                     alignItems: 'center',
                     padding: '12px',
                     borderRadius: '8px',
-                    border: isBrandSelected(brand.id) ? '2px solid #3b82f6' : '2px solid #e5e7eb',
-                    background: isBrandSelected(brand.id) ? '#eff6ff' : '#ffffff',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s'
+                    border: isBrandSelected(brand.id) ? '2px solid #3b82f6' : isExcluded ? '2px solid #f59e0b' : '2px solid #e5e7eb',
+                    background: isBrandSelected(brand.id) ? '#eff6ff' : isExcluded ? '#fef3c7' : isHighlighted ? '#fef3c7' : '#ffffff',
+                    cursor: isExcluded ? 'not-allowed' : 'pointer',
+                    transition: 'all 0.2s',
+                    opacity: isExcluded ? 0.6 : 1
                   }}
                   onMouseEnter={(e) => {
-                    if (!isBrandSelected(brand.id)) {
+                    if (!isBrandSelected(brand.id) && !isExcluded) {
                       e.currentTarget.style.borderColor = '#9ca3af';
                     }
                   }}
                   onMouseLeave={(e) => {
-                    if (!isBrandSelected(brand.id)) {
+                    if (!isBrandSelected(brand.id) && !isExcluded) {
                       e.currentTarget.style.borderColor = '#e5e7eb';
                     }
                   }}
@@ -253,24 +290,49 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
                   <input
                     type="checkbox"
                     checked={isBrandSelected(brand.id)}
-                    onChange={() => toggleBrandSelection(brand)}
+                    onChange={() => !isExcluded && toggleBrandSelection(brand)}
+                    disabled={isExcluded}
                     style={{
                       marginRight: '12px',
                       width: '16px',
                       height: '16px',
-                      cursor: 'pointer'
+                      cursor: isExcluded ? 'not-allowed' : 'pointer'
                     }}
                   />
-                  <span style={{
-                    fontSize: '14px',
-                    fontWeight: 500,
-                    color: '#222',
-                    flex: 1
-                  }}>
-                    {brand.name}
-                  </span>
+                  <div style={{ flex: 1 }}>
+                    <span style={{
+                      fontSize: '14px',
+                      fontWeight: 500,
+                      color: '#222',
+                      display: 'block'
+                    }}>
+                      {brand.name}
+                    </span>
+                    {brand.size && (
+                      <span style={{
+                        fontSize: '12px',
+                        color: '#6b7280',
+                        display: 'block',
+                        marginTop: '2px'
+                      }}>
+                        {brand.size}
+                      </span>
+                    )}
+                    {isExcluded && (
+                      <span style={{
+                        fontSize: '11px',
+                        color: '#f59e0b',
+                        display: 'block',
+                        marginTop: '4px',
+                        fontWeight: 600
+                      }}>
+                        <i className="fas fa-exclamation-triangle"></i> Already added
+                      </span>
+                    )}
+                  </div>
                 </label>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

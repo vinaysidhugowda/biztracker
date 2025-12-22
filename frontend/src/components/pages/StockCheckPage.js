@@ -34,6 +34,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   // Stock check form state
   const [activeCategory, setActiveCategory] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [mlFilter, setMlFilter] = useState('');
   const [showAddBrandModal, setShowAddBrandModal] = useState(false);
   
   // Current stock state: { CATEGORY_NAME: [{ id, name, size, ob, count, invoicePrice, mrpPrice, sellingPrice }] }
@@ -1492,9 +1493,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   // Stock Check Form View
   const activeCategoryName = categories.find(c => c.id === activeCategory)?.name || '';
   const currentBrands = currentStockState[activeCategoryName] || [];
-  const filteredBrands = currentBrands.filter(brand =>
-    brand.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredBrands = currentBrands.filter(brand => {
+    const matchesSearch = brand.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesMl = !mlFilter || brand.size?.toLowerCase().includes(mlFilter.toLowerCase());
+    return matchesSearch && matchesMl;
+  });
 
   return (
     <>
@@ -1703,11 +1706,33 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   borderRadius: '8px',
                   border: '1px solid #e5e7eb',
                   outline: 'none',
-                  minWidth: '220px',
+                  minWidth: '180px',
                   boxShadow: 'inset 0 1px 0 rgba(0,0,0,0.02)',
                   fontSize: '14px'
                 }}
               />
+              <select
+                value={mlFilter}
+                onChange={(e) => setMlFilter(e.target.value)}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid #e5e7eb',
+                  outline: 'none',
+                  minWidth: '120px',
+                  fontSize: '14px',
+                  backgroundColor: '#ffffff',
+                  cursor: 'pointer'
+                }}
+              >
+                <option value="">All ML/LTR</option>
+                <option value="180ml">180ml</option>
+                <option value="375ml">375ml</option>
+                <option value="500ml">500ml</option>
+                <option value="750ml">750ml</option>
+                <option value="1000ml">1000ml</option>
+                <option value="1ltr">1LTR</option>
+              </select>
               {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                 <button
                   onClick={() => setShowAddBrandModal(true)}
@@ -1768,31 +1793,45 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     </td>
                   </tr>
                 ) : (
-                  filteredBrands.map((brand, idx) => (
-                    <tr key={idx}>
+                  filteredBrands.map((brand, idx) => {
+                    // Find the actual index in the original array - use brandId/id if available, otherwise match by name and size
+                    const originalIdx = currentBrands.findIndex(b => {
+                      if ((b.brandId || b.id) && (brand.brandId || brand.id)) {
+                        return (b.brandId || b.id) === (brand.brandId || brand.id);
+                      }
+                      return b.name === brand.name && (b.size || '') === (brand.size || '');
+                    });
+                    const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
+                    const isBrandFromModal = !!(brand.brandId || brand.id); // Brand selected from modal
+                    const isReadOnly = isViewMode || isBrandFromModal;
+                    const actualIdx = originalIdx >= 0 ? originalIdx : idx; // Use original index if found, otherwise use filtered index
+                    
+                    return (
+                    <tr key={idx} style={isHighlighted ? { backgroundColor: '#fef3c7' } : {}}>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{idx + 1}</td>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                         <input
                           type="text"
                           value={brand.name || ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'name', e.target.value)}
-                          readOnly={isViewMode}
-                          className={!isViewMode ? 'excel-input' : ''}
+                          onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'name', e.target.value)}
+                          readOnly={isReadOnly}
+                          className={!isReadOnly ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
+                            padding: isReadOnly ? '10px 12px' : '6px 8px',
+                            border: isReadOnly ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isReadOnly ? '8px' : '2px',
                             outline: 'none',
                             fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
+                            backgroundColor: isReadOnly ? '#f9fafb' : 'white',
+                            color: isReadOnly ? '#6b7280' : '#111827',
                             transition: 'all 0.15s ease',
-                            boxSizing: 'border-box'
+                            boxSizing: 'border-box',
+                            cursor: isReadOnly ? 'not-allowed' : 'text'
                           }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'name', 'size')}
+                          onFocus={!isReadOnly ? handleInputFocus : undefined}
+                          onBlur={!isReadOnly ? handleInputBlur : undefined}
+                          onKeyDown={!isReadOnly ? (e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'name', 'size') : undefined}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1800,24 +1839,25 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                         <input
                           type="text"
                           value={brand.size || ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, idx, 'size', e.target.value)}
-                          readOnly={isViewMode}
-                          className={!isViewMode ? 'excel-input' : ''}
+                          onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'size', e.target.value)}
+                          readOnly={isReadOnly}
+                          className={!isReadOnly ? 'excel-input' : ''}
                           style={{
                             width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
+                            padding: isReadOnly ? '10px 12px' : '6px 8px',
+                            border: isReadOnly ? '1px solid #e5e7eb' : '1px solid #d1d5db',
+                            borderRadius: isReadOnly ? '8px' : '2px',
                             outline: 'none',
                             fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
+                            backgroundColor: isReadOnly ? '#f9fafb' : 'white',
+                            color: isReadOnly ? '#6b7280' : '#111827',
                             transition: 'all 0.15s ease',
-                            boxSizing: 'border-box'
+                            boxSizing: 'border-box',
+                            cursor: isReadOnly ? 'not-allowed' : 'text'
                           }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'size', 'openingBalance')}
+                          onFocus={!isReadOnly ? handleInputFocus : undefined}
+                          onBlur={!isReadOnly ? handleInputBlur : undefined}
+                          onKeyDown={!isReadOnly ? (e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'size', 'openingBalance') : undefined}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1829,11 +1869,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onChange={(e) => {
                             const val = e.target.value;
                             if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, idx, 'openingBalance', val === '-' ? '' : val);
+                              updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
                             } else {
                               const parsed = parseInt(val, 10);
                               if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'openingBalance', parsed);
+                                updateBrandField(activeCategoryName, actualIdx, 'openingBalance', parsed);
                               }
                             }
                           }}
@@ -1857,7 +1897,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           }}
                           onFocus={handleInputFocus}
                           onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'openingBalance', 'purchase')}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'openingBalance', 'purchase')}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1869,11 +1909,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onChange={(e) => {
                             const val = e.target.value;
                             if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, idx, 'purchase', val === '-' ? '' : val);
+                              updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
                             } else {
                               const parsed = parseInt(val, 10);
                               if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'purchase', parsed);
+                                updateBrandField(activeCategoryName, actualIdx, 'purchase', parsed);
                               }
                             }
                           }}
@@ -1897,7 +1937,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           }}
                           onFocus={handleInputFocus}
                           onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'purchase', 'sales')}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'purchase', 'sales')}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1917,11 +1957,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onChange={(e) => {
                             const val = e.target.value;
                             if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, idx, 'closingBalance', val === '-' ? '' : val);
+                              updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
                             } else {
                               const parsed = parseInt(val, 10);
                               if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'closingBalance', parsed);
+                                updateBrandField(activeCategoryName, actualIdx, 'closingBalance', parsed);
                               }
                             }
                           }}
@@ -1945,7 +1985,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           }}
                           onFocus={handleInputFocus}
                           onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'closingBalance', 'sellingPrice')}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'closingBalance', 'sellingPrice')}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1958,11 +1998,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           onChange={(e) => {
                             const val = e.target.value;
                             if (val === '') {
-                              updateBrandField(activeCategoryName, idx, 'sellingPrice', '');
+                              updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
                             } else {
                               const parsed = parseFloat(val);
                               if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, idx, 'sellingPrice', parsed);
+                                updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', parsed);
                               }
                             }
                           }}
@@ -1986,7 +2026,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           }}
                           onFocus={handleInputFocus}
                           onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, idx, 'sellingPrice')}
+                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'sellingPrice')}
                           onWheel={(e) => e.preventDefault()}
                         />
                       </td>
@@ -1996,7 +2036,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                         <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
                           <button
-                            onClick={() => removeBrand(activeCategoryName, idx)}
+                            onClick={() => removeBrand(activeCategoryName, actualIdx)}
                             style={{
                               padding: '6px 10px',
                               borderRadius: '6px',
@@ -2015,7 +2055,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                         </td>
                       )}
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

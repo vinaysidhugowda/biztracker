@@ -63,6 +63,9 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     error: null
   });
 
+  // Track latest date for consecutive date restriction
+  const [latestDate, setLatestDate] = useState(null);
+
   // Load records on mount
   useEffect(() => {
     // Load all records on mount - client-side filtering will handle date filters
@@ -221,6 +224,15 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         );
         setRecords(sortedRecords);
         setFilteredRecords(sortedRecords);
+        
+        // Find latest date for consecutive date restriction
+        if (sortedRecords.length > 0) {
+          const dates = sortedRecords.map(r => r.business_date).sort();
+          setLatestDate(dates[dates.length - 1]); // Latest date (last in sorted array)
+        } else {
+          setLatestDate(null);
+        }
+        
         // Reset retry count and rate limit flag on successful load
         retryCountRef.current = 0;
         setRateLimited(false);
@@ -228,6 +240,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         // No records found
         setRecords([]);
         setFilteredRecords([]);
+        setLatestDate(null);
         // Reset retry count even if no records found
         retryCountRef.current = 0;
       }
@@ -313,6 +326,33 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
+    
+    // Validate consecutive date selection for new entries (not editing)
+    if (name === 'business_date' && !editingRecord && latestDate) {
+      const selectedDate = new Date(value);
+      const latestDateObj = new Date(latestDate);
+      // Set time to start of day for comparison
+      selectedDate.setHours(0, 0, 0, 0);
+      latestDateObj.setHours(0, 0, 0, 0);
+      
+      // Calculate the next consecutive date (latest date + 1 day)
+      const nextConsecutiveDate = new Date(latestDateObj);
+      nextConsecutiveDate.setDate(nextConsecutiveDate.getDate() + 1);
+      nextConsecutiveDate.setHours(0, 0, 0, 0);
+      
+      // Check if selected date is not the next consecutive date
+      if (selectedDate.getTime() !== nextConsecutiveDate.getTime()) {
+        const nextDateStr = nextConsecutiveDate.toISOString().split('T')[0];
+        alert(`You must enter dates consecutively. The last entry was on ${new Date(latestDate).toLocaleDateString()}. Please select the next day: ${new Date(nextDateStr).toLocaleDateString()}`);
+        // Reset to the next consecutive date
+        setFormData(prev => ({
+          ...prev,
+          business_date: nextDateStr
+        }));
+        return; // Don't update with the invalid date
+      }
+    }
+    
     setFormData(prev => ({
       ...prev,
       [name]: value
@@ -442,8 +482,16 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const resetForm = () => {
+    // Set default date to next consecutive date if latestDate exists, otherwise today
+    let defaultDate = new Date().toISOString().split('T')[0];
+    if (latestDate) {
+      const nextDate = new Date(latestDate);
+      nextDate.setDate(nextDate.getDate() + 1);
+      defaultDate = nextDate.toISOString().split('T')[0];
+    }
+    
     setFormData({
-      business_date: new Date().toISOString().split('T')[0],
+      business_date: defaultDate,
       opening_balance: '',
       cash: '',
       gpay: '',
@@ -836,7 +884,18 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
           </div>
           {!showForm && hasPermission('daily_business', 'create') && (
             <button
-              onClick={() => setShowForm(true)}
+              onClick={() => {
+                // Set default date to next consecutive date when opening form
+                if (latestDate) {
+                  const nextDate = new Date(latestDate);
+                  nextDate.setDate(nextDate.getDate() + 1);
+                  setFormData(prev => ({
+                    ...prev,
+                    business_date: nextDate.toISOString().split('T')[0]
+                  }));
+                }
+                setShowForm(true);
+              }}
               className="w-full sm:w-auto px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-xs sm:text-sm font-bold rounded-md sm:rounded-lg shadow-md hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-1.5 sm:gap-2 btn-hover-lift whitespace-nowrap"
             >
               <i className="fas fa-plus text-xs sm:text-sm"></i> <span>New Entry</span>
@@ -905,9 +964,28 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   name="business_date"
                   value={formData.business_date}
                   onChange={handleInputChange}
+                  min={!editingRecord && latestDate ? (() => {
+                    const nextDate = new Date(latestDate);
+                    nextDate.setDate(nextDate.getDate() + 1);
+                    return nextDate.toISOString().split('T')[0];
+                  })() : undefined}
+                  max={!editingRecord && latestDate ? (() => {
+                    const nextDate = new Date(latestDate);
+                    nextDate.setDate(nextDate.getDate() + 1);
+                    return nextDate.toISOString().split('T')[0];
+                  })() : undefined}
                   required
                   className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
                 />
+                {!editingRecord && latestDate && (() => {
+                  const nextDate = new Date(latestDate);
+                  nextDate.setDate(nextDate.getDate() + 1);
+                  return (
+                    <p className="text-[10px] sm:text-xs text-[#7b8aa3] mt-1">
+                      <i className="fas fa-info-circle text-[9px] sm:text-[10px]"></i> Dates must be consecutive. Last entry: {new Date(latestDate).toLocaleDateString()}. Next date: {nextDate.toLocaleDateString()}
+                    </p>
+                  );
+                })()}
               </div>
 
               {/* Income Section */}

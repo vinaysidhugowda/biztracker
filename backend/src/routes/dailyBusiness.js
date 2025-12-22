@@ -262,6 +262,34 @@ router.post('/',
         return res.status(400).json({ error: 'Record already exists for this date' });
       }
 
+      // Enforce consecutive dates - check if there are any existing records
+      const allRecords = await pool.query(
+        'SELECT business_date FROM daily_business WHERE user_id = $1 ORDER BY business_date DESC LIMIT 1',
+        [req.user.id]
+      );
+
+      if (allRecords.rows.length > 0) {
+        const latestDate = new Date(allRecords.rows[0].business_date);
+        const selectedDate = new Date(business_date);
+        
+        // Set time to start of day for accurate comparison
+        latestDate.setHours(0, 0, 0, 0);
+        selectedDate.setHours(0, 0, 0, 0);
+        
+        // Calculate the next consecutive date (latest date + 1 day)
+        const nextConsecutiveDate = new Date(latestDate);
+        nextConsecutiveDate.setDate(nextConsecutiveDate.getDate() + 1);
+        nextConsecutiveDate.setHours(0, 0, 0, 0);
+        
+        // Check if selected date is not the next consecutive date
+        if (selectedDate.getTime() !== nextConsecutiveDate.getTime()) {
+          const nextDateStr = nextConsecutiveDate.toISOString().split('T')[0];
+          return res.status(400).json({ 
+            error: `Dates must be entered consecutively. The last entry was on ${latestDate.toISOString().split('T')[0]}. Please enter the next day: ${nextDateStr}` 
+          });
+        }
+      }
+
       const previousRecord = await getPreviousClosingBalance(req.user.id, business_date);
       const initialOpeningBalance = parseFloat(opening_balance) || 0;
       const finalOpeningBalance = previousRecord
