@@ -319,10 +319,29 @@ router.post('/change-password',
         return res.status(400).json({ error: 'Unsupported role for password change' });
       }
 
-      const userResult = await pool.query(
-        `SELECT ${passwordColumn} FROM users WHERE id = $1`,
-        [req.user.id]
-      );
+      // Validate column name to prevent SQL injection (whitelist check)
+      const allowedColumns = ['admin_password_hash', 'manager_password_hash', 'staff_password_hash'];
+      if (!allowedColumns.includes(passwordColumn)) {
+        return res.status(400).json({ error: 'Invalid password column specified' });
+      }
+
+      let userResult;
+      try {
+        userResult = await pool.query(
+          `SELECT ${passwordColumn} FROM users WHERE id = $1`,
+          [req.user.id]
+        );
+      } catch (dbError) {
+        // Handle database column errors
+        if (dbError.message && dbError.message.includes('does not exist')) {
+          console.error('Database schema error:', dbError.message);
+          return res.status(500).json({ 
+            error: 'Database configuration error. Please contact administrator.',
+            details: 'Password column not found in database. Database may need to be migrated.'
+          });
+        }
+        throw dbError; // Re-throw if it's a different error
+      }
 
       if (userResult.rows.length === 0) {
         return res.status(404).json({ error: 'User not found' });
@@ -345,10 +364,22 @@ router.post('/change-password',
 
       const newHash = await bcrypt.hash(newPassword, 10);
 
-      await pool.query(
-        `UPDATE users SET ${passwordColumn} = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
-        [newHash, req.user.id]
-      );
+      try {
+        await pool.query(
+          `UPDATE users SET ${passwordColumn} = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [newHash, req.user.id]
+        );
+      } catch (dbError) {
+        // Handle database column errors during update
+        if (dbError.message && dbError.message.includes('does not exist')) {
+          console.error('Database schema error during update:', dbError.message);
+          return res.status(500).json({ 
+            error: 'Database configuration error. Please contact administrator.',
+            details: 'Password column not found in database. Database may need to be migrated.'
+          });
+        }
+        throw dbError; // Re-throw if it's a different error
+      }
 
       const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
       if (token) {

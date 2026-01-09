@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { useNavigate } from 'react-router-dom';
-import { API_URL } from '../../utils/constants';
 import { useAuth } from '../../context/AuthContext';
 
 const initialState = {
@@ -83,7 +82,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
     setServerError('');
 
     try {
-      await axios.post(`${API_URL}/auth/change-password`, {
+      await api.post('/auth/change-password', {
         currentPassword: formValues.currentPassword.trim(),
         newPassword: formValues.newPassword.trim(),
         confirmPassword: formValues.confirmPassword.trim()

@@ -13,7 +13,7 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
     { id: 'dashboard', icon: 'fas fa-chart-line', label: 'Dashboard', page: 'dashboard' },
     { id: 'daily-business', icon: 'fas fa-business-time', label: 'Daily Business', page: 'daily-business' },
     { id: 'stock-check', icon: 'fas fa-boxes', label: 'Stock Check', page: 'stock-check' },
-    { id: 'liter-statement', icon: 'fas fa-file-alt', label: 'Monthly Liter Statement', page: 'liter-statement' },
+    { id: 'liter-statement', icon: 'fas fa-file-alt', label: 'Liter Statement', page: 'liter-statement' },
     // User Management - Admin only
     ...(isAdmin ? [{
       id: 'users',

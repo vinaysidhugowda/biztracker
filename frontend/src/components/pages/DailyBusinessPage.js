@@ -275,8 +275,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
   const calculateSummary = (data = []) => {
     return data.reduce((acc, record) => {
-      acc.totalIncome += parseFloat(record.total_income) || 0;
+      // Business income without opening balance
+      const businessIncome = (parseFloat(record.cash || 0) + parseFloat(record.gpay || 0) + 
+                              parseFloat(record.debit_card || 0) + parseFloat(record.credit_card || 0));
+      acc.totalIncome += businessIncome;
       acc.totalExpenses += parseFloat(record.total_expenses) || 0;
+      // Net profit from database (already calculated correctly: businessIncome - expenses)
       acc.netProfit += parseFloat(record.net_profit) || 0;
       acc.closingBalance += parseFloat(record.closing_balance) || 0;
       return acc;
@@ -430,10 +434,11 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     const credit = parseNum(formData.credit_card);
     const expenseTotal = getExpenseTotal(expenses);
 
-    const businessIncome = cash + gpay + debit + credit;
+    const businessIncome = cash + gpay + debit + credit; // Without opening balance
     const totalIncome = opening + businessIncome;
     const totalExpenses = expenseTotal;
-    const netProfit = (opening + businessIncome) - totalExpenses;
+    // Net profit = Business Income - Expenses (excluding opening balance)
+    const netProfit = businessIncome - totalExpenses;
     const closing = totalIncome - totalExpenses;
 
     return {
@@ -664,7 +669,9 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       const businessIncome = cash + gpay + debitCard + creditCard;
       const totalBusinessIncome = openingBalance + businessIncome;
       const totalExpenses = parseFloat(data.total_expenses || data.other_expenses || 0);
-      const netProfit = totalBusinessIncome - totalExpenses;
+      // Net profit = Business Income - Expenses (excluding opening balance)
+      // Use stored net_profit if available, otherwise calculate it
+      const netProfit = data.net_profit !== undefined ? parseFloat(data.net_profit || 0) : (businessIncome - totalExpenses);
 
       const sections = [
         {
@@ -910,7 +917,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
               <i className="fas fa-arrow-up text-[10px] sm:text-xs md:text-base"></i> <span className="hidden sm:inline">Total </span>Income
             </h3>
             <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#1b8a50]">{formatRupee(summary.totalIncome)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">All income sources combined</div>
+            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Business income (without opening balance)</div>
           </div>
           <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
             <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
@@ -924,7 +931,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
               <i className="fas fa-chart-line text-[10px] sm:text-xs md:text-base"></i> Net Profit
             </h3>
             <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#1f6df2]">{formatRupee(summary.netProfit)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Income minus expenses</div>
+            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Business income minus expenses</div>
           </div>
           <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
             <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
@@ -964,6 +971,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   name="business_date"
                   value={formData.business_date}
                   onChange={handleInputChange}
+                  readOnly={!!editingRecord}
                   min={!editingRecord && latestDate ? (() => {
                     const nextDate = new Date(latestDate);
                     nextDate.setDate(nextDate.getDate() + 1);
@@ -975,7 +983,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     return nextDate.toISOString().split('T')[0];
                   })() : undefined}
                   required
-                  className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                  className={`w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] ${editingRecord ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]`}
                 />
                 {!editingRecord && latestDate && (() => {
                   const nextDate = new Date(latestDate);
@@ -1009,8 +1017,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        readOnly={openingBalanceMeta.autoApplied}
-                        className={`w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] ${openingBalanceMeta.autoApplied ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]`}
+                        readOnly={!!editingRecord || openingBalanceMeta.autoApplied}
+                        className={`w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] ${(editingRecord || openingBalanceMeta.autoApplied) ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]`}
                       />
                       {openingBalanceMeta.loading && (
                         <p className="text-[10px] sm:text-xs text-[#7b8aa3] mt-1">Fetching opening balance...</p>
@@ -1098,9 +1106,14 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   </div>
                 </div>
                 <div className="bg-gradient-to-b from-[#e9fbf1] to-[#dff7ea] border border-[#1b8a50]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs sm:text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
-                    <span className="text-base sm:text-lg font-bold text-[#1b8a50]">{formatRupee(totals.totalIncome)}</span>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs sm:text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
+                      <span className="text-base sm:text-lg font-bold text-[#1b8a50]">{formatRupee(totals.businessIncome)} <span className="text-xs font-normal text-gray-600">(without opening balance)</span></span>
+                    </div>
+                    <div className="flex justify-end items-center">
+                      <span className="text-xs font-normal text-gray-600">{formatRupee(totals.totalIncome)} <span className="text-xs">(with opening balance without expenses)</span></span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1623,11 +1636,18 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   </div>
                 </div>
                 <div className="mt-4 bg-gradient-to-b from-[#e9fbf1] to-[#dff7ea] border border-[#1b8a50]/10 rounded-xl p-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
-                    <span className="text-lg font-bold text-[#1b8a50]">
-                      {formatRupee((parseFloat(viewingRecord.cash || 0) + parseFloat(viewingRecord.gpay || 0) + parseFloat(viewingRecord.debit_card || 0) + parseFloat(viewingRecord.credit_card || 0)))}
-                    </span>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
+                      <span className="text-lg font-bold text-[#1b8a50]">
+                        {formatRupee((parseFloat(viewingRecord.cash || 0) + parseFloat(viewingRecord.gpay || 0) + parseFloat(viewingRecord.debit_card || 0) + parseFloat(viewingRecord.credit_card || 0)))} <span className="text-xs font-normal text-gray-600">(without opening balance)</span>
+                      </span>
+                    </div>
+                    <div className="flex justify-end items-center">
+                      <span className="text-xs font-normal text-gray-600">
+                        {formatRupee((parseFloat(viewingRecord.opening_balance || 0) + parseFloat(viewingRecord.cash || 0) + parseFloat(viewingRecord.gpay || 0) + parseFloat(viewingRecord.debit_card || 0) + parseFloat(viewingRecord.credit_card || 0)))} <span className="text-xs">(with opening balance without expenses)</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>

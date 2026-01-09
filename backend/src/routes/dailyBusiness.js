@@ -73,8 +73,8 @@ function calculateTotals(data) {
   const totalIncome = opening + businessIncome;
   // Total expenses from dynamic list (or legacy fallback)
   const totalExpenses = expensesTotal;
-  // Net profit = (Opening + Business Income) - Expenses
-  const netProfit = (opening + businessIncome) - totalExpenses;
+  // Net profit = Business Income - Expenses (excluding opening balance, as it's not actual income)
+  const netProfit = businessIncome - totalExpenses;
   // Closing balance = Total Income - Total Expenses
   const closingBalance = totalIncome - totalExpenses;
 

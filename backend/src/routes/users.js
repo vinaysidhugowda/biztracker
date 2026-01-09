@@ -90,6 +90,58 @@ router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, n
   }
 });
 
+// Get user by ID with password hash status (admin only) - for view modal
+router.get('/:id/view', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at, updated_at,
+              admin_password_hash, manager_password_hash, staff_password_hash
+       FROM users WHERE id = $1`,
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const user = result.rows[0];
+    
+    // Get permissions for the user
+    const permissionsResult = await pool.query(
+      `SELECT role, module, permissions 
+       FROM user_role_permissions 
+       WHERE user_id = $1`,
+      [user.id]
+    );
+    
+    const permissions = {};
+    permissionsResult.rows.forEach(row => {
+      if (!permissions[row.role]) {
+        permissions[row.role] = {};
+      }
+      permissions[row.role][row.module] = row.permissions;
+    });
+    
+    user.permissions = permissions;
+    
+    // Add password status (whether password is set, but cannot show actual password as it's hashed)
+    user.passwordStatus = {
+      admin: !!user.admin_password_hash,
+      manager: !!user.manager_password_hash,
+      staff: !!user.staff_password_hash
+    };
+    
+    // Remove actual hashes from response for security
+    delete user.admin_password_hash;
+    delete user.manager_password_hash;
+    delete user.staff_password_hash;
+
+    res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Create user (admin only)
 router.post('/',
   authenticate,
