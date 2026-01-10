@@ -75,8 +75,8 @@ function calculateTotals(data) {
   const totalExpenses = expensesTotal;
   // Net profit = Business Income - Expenses (excluding opening balance, as it's not actual income)
   const netProfit = businessIncome - totalExpenses;
-  // Closing balance = Total Income - Total Expenses
-  const closingBalance = totalIncome - totalExpenses;
+  // Closing balance = Opening balance + Cash sales - Total Expenses
+  const closingBalance = opening + cash - totalExpenses;
 
   return { 
     businessIncome,
@@ -227,6 +227,7 @@ router.post('/',
     body('gpay').optional().isFloat({ min: 0 }),
     body('debit_card').optional().isFloat({ min: 0 }),
     body('credit_card').optional().isFloat({ min: 0 }),
+    body('cash_received').optional().isFloat({ min: 0 }),
     body('expenses').optional().isArray(),
     body('expenses.*.reason').optional().isString(),
     body('expenses.*.amount').optional().isFloat({ min: 0 })
@@ -246,7 +247,8 @@ router.post('/',
         gpay = 0,
         debit_card = 0,
         credit_card = 0,
-        expenses = []
+        expenses = [],
+        cash_received = 0
       } = req.body;
 
       const { normalizedExpenses, expensesTotal } = normalizeExpenses(expenses, req.body);
@@ -312,13 +314,13 @@ router.post('/',
         `INSERT INTO daily_business (
           user_id, business_date, opening_balance, cash, gpay, debit_card, credit_card,
           excise_person, police_person, food, salary_payment, other_expenses, other_expenses_details,
-          total_income, total_expenses, net_profit, closing_balance
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          total_income, total_expenses, net_profit, closing_balance, cash_received
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         RETURNING *`,
         [
           req.user.id, business_date, finalOpeningBalance, cash, gpay, debit_card, credit_card,
           0, 0, 0, 0, other_expenses, JSON.stringify(normalizedExpenses),
-          totalIncome, totalExpenses, netProfit, closingBalance
+          totalIncome, totalExpenses, netProfit, closingBalance, cash_received
         ]
       );
 
@@ -349,6 +351,7 @@ router.put('/:id',
     body('gpay').optional().isFloat({ min: 0 }),
     body('debit_card').optional().isFloat({ min: 0 }),
     body('credit_card').optional().isFloat({ min: 0 }),
+    body('cash_received').optional().isFloat({ min: 0 }),
     body('expenses').optional().isArray(),
     body('expenses.*.reason').optional().isString(),
     body('expenses.*.amount').optional().isFloat({ min: 0 })
@@ -403,8 +406,8 @@ router.put('/:id',
           debit_card = $5, credit_card = $6, excise_person = $7,
           police_person = $8, food = $9, salary_payment = $10, other_expenses = $11,
           other_expenses_details = $12,
-          total_income = $13, total_expenses = $14, net_profit = $15, closing_balance = $16
-        WHERE id = $17
+          total_income = $13, total_expenses = $14, net_profit = $15, closing_balance = $16, cash_received = $17
+        WHERE id = $18
         RETURNING *`,
         [
           updatedData.business_date || record.business_date,
@@ -423,6 +426,7 @@ router.put('/:id',
           totalExpenses,
           netProfit,
           closingBalance,
+          updatedData.cash_received ?? (record.cash_received || 0),
           id
         ]
       );

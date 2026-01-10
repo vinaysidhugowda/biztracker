@@ -22,7 +22,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     police_person: '',
     food: '',
     salary_payment: '',
-    other_expenses: ''
+    other_expenses: '',
+    cash_received: ''
   });
   const initialExpenseRows = [
     { reason: 'Salary Payment', amount: '' },
@@ -433,20 +434,25 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     const debit = parseNum(formData.debit_card);
     const credit = parseNum(formData.credit_card);
     const expenseTotal = getExpenseTotal(expenses);
+    const cashReceived = parseNum(formData.cash_received);
 
     const businessIncome = cash + gpay + debit + credit; // Without opening balance
     const totalIncome = opening + businessIncome;
     const totalExpenses = expenseTotal;
     // Net profit = Business Income - Expenses (excluding opening balance)
     const netProfit = businessIncome - totalExpenses;
-    const closing = totalIncome - totalExpenses;
+    // Closing balance = Opening balance + Cash sales - Total Expenses
+    const closing = opening + cash - totalExpenses;
+    // Opening balance for next day = Closing balance - Cash received
+    const nextDayOpening = closing - cashReceived;
 
     return {
       businessIncome,
       totalIncome,
       totalExpenses,
       netProfit,
-      closing
+      closing,
+      nextDayOpening
     };
   };
 
@@ -506,7 +512,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       police_person: '',
       food: '',
       salary_payment: '',
-      other_expenses: ''
+      other_expenses: '',
+      cash_received: ''
     });
     setExpenses(initialExpenseRows);
     setEditingRecord(null);
@@ -563,7 +570,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       police_person: record.police_person || '',
       food: record.food || '',
       salary_payment: record.salary_payment || '',
-      other_expenses: record.other_expenses || ''
+      other_expenses: record.other_expenses || '',
+      cash_received: record.cash_received || ''
     });
     setExpenses(buildExpensesFromRecord(record));
     setEditingRecord(record);
@@ -679,7 +687,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
           color: [220, 255, 220],
           textColor: [0, 100, 0],
           rows: [
-            ['Opening Balance', formatAmountForPdf(data.opening_balance)],
+            ['Opening Balance (cash available in store)', formatAmountForPdf(data.opening_balance)],
             ['Cash Sales', formatAmountForPdf(data.cash)],
             ['GPay Transactions', formatAmountForPdf(data.gpay)],
             ['Debit Card Payments', formatAmountForPdf(data.debit_card)],
@@ -699,7 +707,11 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
           textColor: [60, 60, 150],
           rows: [
             ['Net Profit', formatAmountForPdf(netProfit)],
-            ['Closing Balance', formatAmountForPdf(data.closing_balance)]
+            ['Closing Balance (Opening + Cash - Expenses)', formatAmountForPdf(data.closing_balance)],
+            ...(data.cash_received !== undefined && data.cash_received !== null && data.cash_received !== '' && parseFloat(data.cash_received || 0) > 0 ? [
+              ['Cash Received', formatAmountForPdf(data.cash_received)],
+              ['Opening Balance for Next Day (Closing - Cash Received)', formatAmountForPdf((parseFloat(data.closing_balance || 0) - parseFloat(data.cash_received || 0)))]
+            ] : [])
           ]
         }
       ];
@@ -1005,7 +1017,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   <div className="space-y-3 sm:space-y-4">
                     <div>
                       <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-wallet text-[9px] sm:text-[10px]"></i> <span>Opening Balance</span>
+                        <i className="fas fa-wallet text-[9px] sm:text-[10px]"></i> <span>Opening balance (cash available in store)</span>
                       </label>
                       <input
                         type="number"
@@ -1193,9 +1205,46 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     </div>
                   </div>
                   <div className="bg-gradient-to-b from-[#f3e8ff] to-[#e9d5ff] border border-[#6b46c1]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs sm:text-sm font-semibold text-[#6b46c1]">Closing Balance</span>
-                      <span className="text-base sm:text-lg font-bold text-[#6b46c1]">{formatRupee(totals.closing)}</span>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs sm:text-sm font-semibold text-[#6b46c1]">Closing Balance</span>
+                        <span className="text-base sm:text-lg font-bold text-[#6b46c1]">{formatRupee(totals.closing)}</span>
+                      </div>
+                      <div className="flex justify-end">
+                        <span className="text-[9px] sm:text-[10px] text-gray-600">(Opening balance + Cash sales - Total Expenses)</span>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {/* Cash Received Input */}
+                  <div className="border-l-4 border-[#f59e0b] bg-[#fffbeb] rounded-lg sm:rounded-xl p-3 sm:p-4">
+                    <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1">
+                      <i className="fas fa-hand-holding-usd text-[9px] sm:text-[10px]"></i> <span>Cash Received</span>
+                    </label>
+                    <input
+                      type="number"
+                      name="cash_received"
+                      value={formData.cash_received}
+                      onChange={handleInputChange}
+                      onWheel={handleNumberInputWheel}
+                      onKeyDown={handleNumberInputKeyDown}
+                      min="0"
+                      step="0.01"
+                      placeholder="0.00"
+                      className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#f59e0b]"
+                    />
+                  </div>
+                  
+                  {/* Opening Balance for Next Day */}
+                  <div className="bg-gradient-to-b from-[#dcfce7] to-[#bbf7d0] border border-[#16a34a]/20 rounded-lg sm:rounded-xl p-3 sm:p-4">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex justify-between items-center">
+                        <span className="text-xs sm:text-sm font-semibold text-[#16a34a]">Opening balance (cash available in shop) for next day</span>
+                        <span className="text-base sm:text-lg font-bold text-[#16a34a]">{formatRupee(totals.nextDayOpening)}</span>
+                      </div>
+                      <div className="flex justify-end">
+                        <span className="text-[9px] sm:text-[10px] text-gray-600">(Closing balance - Cash received)</span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1589,7 +1638,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
               {/* Opening Balance */}
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl p-4 border-2 border-green-200">
                 <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
-                  <i className="fas fa-wallet"></i> Opening Balance
+                  <i className="fas fa-wallet"></i> Opening balance (cash available in store)
                 </label>
                 <div className="text-2xl font-bold text-green-700">
                   {formatRupee(viewingRecord.opening_balance || '0')}
@@ -1696,8 +1745,34 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   <div className="text-2xl font-bold text-purple-700">
                     {formatRupee(viewingRecord.closing_balance || '0')}
                   </div>
+                  <div className="text-xs text-gray-600 mt-1">(Opening balance + Cash sales - Total Expenses)</div>
                 </div>
               </div>
+              
+              {/* Cash Received */}
+              {viewingRecord.cash_received !== undefined && viewingRecord.cash_received !== null && viewingRecord.cash_received !== '' && (
+                <>
+                  <div className="bg-gradient-to-r from-amber-50 to-yellow-50 rounded-xl p-4 border-2 border-amber-200">
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-hand-holding-usd"></i> Cash Received
+                    </label>
+                    <div className="text-2xl font-bold text-amber-700">
+                      {formatRupee(viewingRecord.cash_received || '0')}
+                    </div>
+                  </div>
+                  
+                  {/* Opening Balance for Next Day */}
+                  <div className="bg-gradient-to-r from-green-100 to-emerald-100 rounded-xl p-4 border-2 border-green-300">
+                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                      <i className="fas fa-calendar-plus"></i> Opening balance (cash available in shop) for next day
+                    </label>
+                    <div className="text-2xl font-bold text-green-700">
+                      {formatRupee((parseFloat(viewingRecord.closing_balance || 0) - parseFloat(viewingRecord.cash_received || 0)))}
+                    </div>
+                    <div className="text-xs text-gray-600 mt-1">(Closing balance - Cash received)</div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row justify-end gap-3 sm:gap-4 mt-6 sm:mt-8">

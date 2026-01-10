@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS daily_business (
     total_expenses DECIMAL(15,2) DEFAULT 0,
     net_profit DECIMAL(15,2) DEFAULT 0,
     closing_balance DECIMAL(15,2) DEFAULT 0,
+    cash_received DECIMAL(15,2) DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, business_date)
 );
