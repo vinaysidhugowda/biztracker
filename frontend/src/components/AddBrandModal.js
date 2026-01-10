@@ -120,20 +120,20 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
       >
         {/* Header */}
         <div style={{
-          padding: '24px',
+          padding: '16px',
           borderBottom: '1px solid #e5e7eb'
         }}>
           <div style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: '16px'
+            marginBottom: '12px'
           }}>
             <h2 
               id="add-brand-modal-title"
               style={{
                 margin: 0,
-                fontSize: '20px',
+                fontSize: '18px',
                 fontWeight: 700,
                 color: '#222'
               }}
@@ -171,7 +171,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
           </div>
           
           {/* Search and Filters */}
-          <div style={{ display: 'flex', gap: '10px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
             <input
               type="text"
               placeholder="Search brands..."
@@ -179,12 +179,14 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{
                 flex: 1,
-                padding: '12px 16px',
+                minWidth: '150px',
+                padding: '10px 14px',
                 borderRadius: '8px',
                 border: '1px solid #d1d5db',
                 outline: 'none',
-                fontSize: '14px',
-                boxSizing: 'border-box'
+                fontSize: '13px',
+                boxSizing: 'border-box',
+                minHeight: '40px'
               }}
               onFocus={(e) => {
                 e.target.style.borderColor = '#3b82f6';
@@ -199,14 +201,15 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
               value={mlFilter}
               onChange={(e) => setMlFilter(e.target.value)}
               style={{
-                padding: '12px 16px',
+                padding: '10px 14px',
                 borderRadius: '8px',
                 border: '1px solid #d1d5db',
                 outline: 'none',
-                fontSize: '14px',
-                minWidth: '140px',
+                fontSize: '13px',
+                minWidth: '120px',
                 backgroundColor: '#ffffff',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                minHeight: '40px'
               }}
             >
               <option value="">All ML/LTR</option>
@@ -218,12 +221,12 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
           
           <p style={{
             margin: '0',
-            fontSize: '14px',
+            fontSize: '13px',
             color: '#6b7280'
           }}>
             {selectedBrands.length} brand(s) selected
             {excludeBrandIds.length > 0 && (
-              <span style={{ marginLeft: '8px', color: '#f59e0b', fontSize: '12px' }}>
+              <span style={{ marginLeft: '8px', color: '#f59e0b', fontSize: '11px' }}>
                 <i className="fas fa-info-circle"></i> {excludeBrandIds.length} brand(s) already added
               </span>
             )}
@@ -234,7 +237,8 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
         <div style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '24px'
+          padding: '16px',
+          WebkitOverflowScrolling: 'touch'
         }}>
           {loading ? (
             <div style={{
@@ -255,8 +259,8 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
           ) : (
             <div style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-              gap: '12px'
+              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
+              gap: '10px'
             }}>
               {filteredBrands.map((brand) => {
                 const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
@@ -339,24 +343,27 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
 
         {/* Footer */}
         <div style={{
-          padding: '24px',
+          padding: '16px',
           borderTop: '1px solid #e5e7eb',
           display: 'flex',
           justifyContent: 'flex-end',
-          gap: '12px'
+          gap: '10px',
+          flexWrap: 'wrap'
         }}>
           <button
             onClick={onClose}
             style={{
-              padding: '10px 24px',
+              padding: '12px 20px',
               border: '1px solid #d1d5db',
               borderRadius: '8px',
               background: '#ffffff',
               color: '#374151',
-              fontSize: '14px',
+              fontSize: '13px',
               fontWeight: 500,
               cursor: 'pointer',
-              transition: 'all 0.2s'
+              transition: 'all 0.2s',
+              minHeight: '44px',
+              minWidth: '100px'
             }}
             onMouseEnter={(e) => {
               e.target.style.background = '#f9fafb';
@@ -371,16 +378,18 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
             onClick={handleSubmit}
             disabled={submitting || selectedBrands.length === 0}
             style={{
-              padding: '10px 24px',
+              padding: '12px 20px',
               border: 'none',
               borderRadius: '8px',
               background: selectedBrands.length === 0 ? '#d1d5db' : 'linear-gradient(90deg, #3b82f6, #2563eb)',
               color: '#ffffff',
-              fontSize: '14px',
+              fontSize: '13px',
               fontWeight: 600,
               cursor: selectedBrands.length === 0 ? 'not-allowed' : 'pointer',
               transition: 'all 0.2s',
-              opacity: submitting ? 0.6 : 1
+              opacity: submitting ? 0.6 : 1,
+              minHeight: '44px',
+              minWidth: '100px'
             }}
             onMouseEnter={(e) => {
               if (selectedBrands.length > 0 && !submitting) {

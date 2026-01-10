@@ -1210,7 +1210,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           <div style={{
             background: '#ffffff',
             borderRadius: '12px',
-            padding: '18px',
+            padding: '16px',
             boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
             marginBottom: '20px'
           }}>
@@ -1221,7 +1221,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               gap: '12px',
               flexWrap: 'wrap'
             }}>
-              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#222' }}>
+              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#222' }}>
                 Stock Check Records
               </h2>
               {hasPermission('stock_check', 'create') && (
@@ -1261,11 +1261,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           <div style={{
             background: '#ffffff',
             borderRadius: '12px',
-            padding: '22px',
+            padding: '16px',
             boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
             overflowX: 'auto'
           }}>
-            <h4 style={{ margin: '0 0 14px 0', color: '#0f2b57', fontSize: '16px' }}>
+            <h4 style={{ margin: '0 0 14px 0', color: '#0f2b57', fontSize: '15px' }}>
               Stock Check History
             </h4>
             {records.length === 0 ? (
@@ -1279,16 +1279,16 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               </div>
             ) : (
               <>
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px', minWidth: '800px' }}>
                   <thead>
                     <tr>
-                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>S.No</th>
-                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Date</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>S.No</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>Date</th>
                       {categoryOrder.map(cat => (
-                        <th key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>{cat}</th>
+                        <th key={cat} style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>{cat === 'RTD' ? 'RTD (breezer)' : cat}</th>
                       ))}
-                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Total</th>
-                      <th style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '13px' }}>Actions</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>Total</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px', minWidth: '180px' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1298,29 +1298,33 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       const serialNumber = startIndex + index + 1;
                       return (
                         <tr key={record.id} id={`record-${record.id}`}>
-                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{serialNumber}</td>
-                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{formatDate(record.check_date)}</td>
+                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{serialNumber}</td>
+                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{formatDate(record.check_date)}</td>
                           {categoryOrder.map(cat => (
-                            <td key={cat} style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{categoryTotals[cat]}</td>
+                            <td key={cat} style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{categoryTotals[cat]}</td>
                           ))}
-                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', fontWeight: 'bold' }}>{recordTotal}</td>
-                          <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                            <div style={{ display: 'flex', gap: '8px' }}>
+                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px', fontWeight: 'bold' }}>{recordTotal}</td>
+                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                               {hasPermission('stock_check', 'view') && (
                                 <button
                                   onClick={() => viewRecord(record.id)}
                                   style={{
-                                    padding: '6px 10px',
+                                    padding: '8px 12px',
                                     borderRadius: '6px',
                                     border: 'none',
                                     color: 'white',
-                                    fontSize: '12px',
+                                    fontSize: '11px',
                                     cursor: 'pointer',
                                     background: '#3b82f6',
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '4px'
+                                    gap: '4px',
+                                    minHeight: '36px',
+                                    transition: 'all 0.2s'
                                   }}
+                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
                                 >
                                   <i className="fas fa-eye"></i> View
                                 </button>
@@ -1329,17 +1333,21 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                                 <button
                                   onClick={() => editRecord(record.id)}
                                   style={{
-                                    padding: '6px 10px',
+                                    padding: '8px 12px',
                                     borderRadius: '6px',
                                     border: 'none',
                                     color: 'white',
-                                    fontSize: '12px',
+                                    fontSize: '11px',
                                     cursor: 'pointer',
                                     background: '#10b981',
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '4px'
+                                    gap: '4px',
+                                    minHeight: '36px',
+                                    transition: 'all 0.2s'
                                   }}
+                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
                                 >
                                   <i className="fas fa-edit"></i> Edit
                                 </button>
@@ -1348,17 +1356,21 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                                 <button
                                   onClick={() => deleteRecord(record.id)}
                                   style={{
-                                    padding: '6px 10px',
+                                    padding: '8px 12px',
                                     borderRadius: '6px',
                                     border: 'none',
                                     color: 'white',
-                                    fontSize: '12px',
+                                    fontSize: '11px',
                                     cursor: 'pointer',
                                     background: '#ef4444',
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '4px'
+                                    gap: '4px',
+                                    minHeight: '36px',
+                                    transition: 'all 0.2s'
                                   }}
+                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
                                 >
                                   <i className="fas fa-trash"></i> Delete
                                 </button>
@@ -1367,17 +1379,21 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                                 <button
                                   onClick={() => printRecord(record.id)}
                                   style={{
-                                    padding: '6px 10px',
+                                    padding: '8px 12px',
                                     borderRadius: '6px',
                                     border: 'none',
                                     color: 'white',
-                                    fontSize: '12px',
+                                    fontSize: '11px',
                                     cursor: 'pointer',
                                     background: '#8b5cf6',
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '4px'
+                                    gap: '4px',
+                                    minHeight: '36px',
+                                    transition: 'all 0.2s'
                                   }}
+                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
                                 >
                                   <i className="fas fa-file-pdf"></i> PDF
                                 </button>
@@ -1540,16 +1556,16 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         <div style={{
           display: 'flex',
           justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '30px',
+          alignItems: 'flex-start',
+          marginBottom: '20px',
           flexWrap: 'wrap',
-          gap: '15px'
+          gap: '12px'
         }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '28px', color: '#0f2b57' }}>
+            <h1 style={{ margin: 0, fontSize: '24px', color: '#0f2b57' }}>
               {isViewMode ? 'View Stock Check' : 'Stock Check'}
             </h1>
-            <p style={{ margin: '6px 0 0 0', color: '#7b8aa3', fontSize: '13px' }}>
+            <p style={{ margin: '6px 0 0 0', color: '#7b8aa3', fontSize: '12px' }}>
               {isViewMode ? 'Viewing saved stock check data' : 'Count bottles for each category and brand'}
             </p>
           </div>
@@ -1644,11 +1660,12 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         {/* Category Tabs */}
         <div style={{
           display: 'flex',
-          gap: '10px',
-          padding: '8px',
-          overflow: 'auto',
+          gap: '8px',
+          padding: '8px 4px',
+          overflowX: 'auto',
           width: '100%',
-          margin: '12px 0 20px 0'
+          margin: '12px 0 16px 0',
+          WebkitOverflowScrolling: 'touch'
         }}>
           {categories.map((category) => (
             <button
@@ -1672,7 +1689,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 flex: '0 0 auto'
               }}
             >
-              {category.name}
+              {category.name === 'RTD' ? 'RTD (breezer)' : category.name}
             </button>
           ))}
         </div>
@@ -1681,48 +1698,50 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         <div style={{
           background: '#ffffff',
           borderRadius: '12px',
-          padding: '18px',
+          padding: '16px',
           boxShadow: '0 10px 30px rgba(0,0,0,0.08)'
         }}>
           <div style={{
             display: 'flex',
             justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '12px',
+            alignItems: 'flex-start',
+            gap: '10px',
             marginBottom: '12px',
             flexWrap: 'wrap'
           }}>
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#222' }}>
-              {activeCategoryName || 'Module'}
+            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#222' }}>
+              {activeCategoryName === 'RTD' ? 'RTD (breezer)' : (activeCategoryName || 'Module')}
             </h2>
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 placeholder="Search brand name..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 style={{
-                  padding: '8px 10px',
+                  padding: '10px 12px',
                   borderRadius: '8px',
                   border: '1px solid #e5e7eb',
                   outline: 'none',
-                  minWidth: '180px',
+                  minWidth: '160px',
                   boxShadow: 'inset 0 1px 0 rgba(0,0,0,0.02)',
-                  fontSize: '14px'
+                  fontSize: '13px',
+                  minHeight: '40px'
                 }}
               />
               <select
                 value={mlFilter}
                 onChange={(e) => setMlFilter(e.target.value)}
                 style={{
-                  padding: '8px 10px',
+                  padding: '10px 12px',
                   borderRadius: '8px',
                   border: '1px solid #e5e7eb',
                   outline: 'none',
-                  minWidth: '120px',
-                  fontSize: '14px',
+                  minWidth: '110px',
+                  fontSize: '13px',
                   backgroundColor: '#ffffff',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  minHeight: '40px'
                 }}
               >
                 <option value="">All ML/LTR</option>
@@ -1756,7 +1775,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
           {/* Brand Table */}
           <div 
-            style={{ maxHeight: '58vh', overflow: 'auto', paddingRight: '6px' }}
+            style={{ maxHeight: '58vh', overflow: 'auto', paddingRight: '4px', WebkitOverflowScrolling: 'touch' }}
             onWheel={handleWheel}
           >
             {templateLoading ? (
@@ -1768,7 +1787,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               <thead>
                 <tr>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', width: '60px' }}>S.No</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', minWidth: '280px', width: '30%' }}>Brand Name</th>
+                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', minWidth: '350px', width: '35%', wordWrap: 'break-word', whiteSpace: 'normal' }}>Brand Name</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>ML/LTR</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Opening Balance</th>
                   <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Purchase (Receipt)</th>
@@ -1809,7 +1828,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     return (
                     <tr key={idx} style={isHighlighted ? { backgroundColor: '#fef3c7' } : {}}>
                       <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{idx + 1}</td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
+                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '350px' }}>
                         <input
                           type="text"
                           value={brand.name || ''}
@@ -1827,7 +1846,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             color: isReadOnly ? '#6b7280' : '#111827',
                             transition: 'all 0.15s ease',
                             boxSizing: 'border-box',
-                            cursor: isReadOnly ? 'not-allowed' : 'text'
+                            cursor: isReadOnly ? 'not-allowed' : 'text',
+                            wordWrap: 'break-word',
+                            whiteSpace: 'normal'
                           }}
                           onFocus={!isReadOnly ? handleInputFocus : undefined}
                           onBlur={!isReadOnly ? handleInputBlur : undefined}
@@ -2038,17 +2059,21 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           <button
                             onClick={() => removeBrand(activeCategoryName, actualIdx)}
                             style={{
-                              padding: '6px 10px',
+                              padding: '8px 12px',
                               borderRadius: '6px',
                               border: 'none',
                               color: 'white',
-                              fontSize: '12px',
+                              fontSize: '11px',
                               cursor: 'pointer',
                               background: '#ef4444',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: '4px'
+                              gap: '4px',
+                              minHeight: '36px',
+                              transition: 'all 0.2s'
                             }}
+                            onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                            onMouseLeave={(e) => e.target.style.opacity = '1'}
                           >
                             <i className="fas fa-trash"></i>
                           </button>
