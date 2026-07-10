@@ -147,9 +147,12 @@ export const AuthProvider = ({ children }) => {
     logout,
     isAuthenticated: !!user,
     backendOnline,
-    isAdmin: user?.currentRole === 'Admin' || user?.roles?.some(r => r.toLowerCase() === 'admin') || user?.isAdmin || false,
-    isManager: user?.currentRole === 'Manager' || user?.roles?.some(r => r.toLowerCase() === 'manager') || user?.isManager || false,
-    isStaff: user?.currentRole === 'Staff' || user?.roles?.some(r => r.toLowerCase() === 'staff') || false,
+    // Scoped to the role selected at login (currentRole), not the account's
+    // full roles list - a Manager+Staff account must act as Manager when
+    // that's the role they signed in with, not be permanently Staff-restricted.
+    isAdmin: user?.currentRole === 'Admin' || user?.isAdmin === true,
+    isManager: user?.currentRole === 'Manager' || user?.isManager === true,
+    isStaff: user?.currentRole === 'Staff' || user?.isStaff === true,
     currentRole: user?.currentRole || null,
     hasPermission: hasPermission,
     permissionsByModule: user?.permissionsByModule || {}

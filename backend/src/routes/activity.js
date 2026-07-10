@@ -1,7 +1,7 @@
 const express = require('express');
 const { query, validationResult } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission } = require('../middleware/auth');
+const { authenticate, requirePermission, isManager } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -40,7 +40,7 @@ router.get('/',
       const params = [];
       let paramCount = 1;
 
-      if (!req.user.roles.includes('manager') && !userId) {
+      if (!isManager(req.user) && !userId) {
         query += ` AND al.user_id = $${paramCount++}`;
         params.push(req.user.id);
       } else if (userId) {

@@ -77,7 +77,7 @@ router.get('/',
         params.push(year);
       }
 
-      query += ' ORDER BY year DESC, month DESC';
+      query += ' ORDER BY year DESC, month DESC LIMIT 2000';
 
       const result = await pool.query(query, params);
       
@@ -272,11 +272,13 @@ router.post('/',
         return res.status(400).json({ error: 'At least one item is required' });
       }
 
-      await pool.query('BEGIN');
+      const client = await pool.connect();
 
       try {
+        await client.query('BEGIN');
+
         // Create statement
-        const statementResult = await pool.query(
+        const statementResult = await client.query(
           `INSERT INTO liter_statements (user_id, month, year, range, shop_name, code)
            VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING *`,
@@ -297,26 +299,30 @@ router.post('/',
           };
         });
 
-        // Insert statement items
-        for (const item of processedItems) {
-          await pool.query(
+        // Bulk insert statement items instead of one round-trip per item
+        if (processedItems.length > 0) {
+          const valuesSql = processedItems
+            .map((_, i) => {
+              const base = i * 5;
+              return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+            })
+            .join(', ');
+          const params = [statement.id];
+          processedItems.forEach(item => {
+            params.push(item.category, item.opening || 0, item.purchase || 0, item.sales || 0, item.closing || 0);
+          });
+
+          await client.query(
             `INSERT INTO statement_items (statement_id, category, opening, purchase, sales, closing)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [
-              statement.id,
-              item.category,
-              item.opening || 0,
-              item.purchase || 0,
-              item.sales || 0,
-              item.closing || 0
-            ]
+             VALUES ${valuesSql}`,
+            params
           );
         }
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
 
         // Get created items
-        const itemsResult = await pool.query(
+        const itemsResult = await client.query(
           'SELECT * FROM statement_items WHERE statement_id = $1 ORDER BY category',
           [statement.id]
         );
@@ -327,8 +333,10 @@ router.post('/',
           message: 'Liter statement created successfully'
         });
       } catch (error) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         throw error;
+      } finally {
+        client.release();
       }
     } catch (error) {
       next(error);
@@ -373,9 +381,11 @@ router.put('/:id',
         return res.status(403).json({ error: 'Access denied' });
       }
 
-      await pool.query('BEGIN');
+      const client = await pool.connect();
 
       try {
+        await client.query('BEGIN');
+
         // Update statement
         const updates = [];
         const values = [];
@@ -396,7 +406,7 @@ router.put('/:id',
 
         if (updates.length > 0) {
           values.push(id);
-          await pool.query(
+          await client.query(
             `UPDATE liter_statements SET ${updates.join(', ')} WHERE id = $${paramCount}`,
             values
           );
@@ -405,28 +415,36 @@ router.put('/:id',
         // Update items if provided
         if (items && items.length > 0) {
           // Delete existing items
-          await pool.query('DELETE FROM statement_items WHERE statement_id = $1', [id]);
+          await client.query('DELETE FROM statement_items WHERE statement_id = $1', [id]);
 
-          // Insert updated items
-          for (const item of items) {
+          // Bulk insert updated items instead of one round-trip per item
+          const valuesSql = items
+            .map((_, i) => {
+              const base = i * 5;
+              return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+            })
+            .join(', ');
+          const params = [id];
+          items.forEach(item => {
             const opening = parseFloat(item.opening) || 0;
             const purchase = parseFloat(item.purchase) || 0;
             const sales = parseFloat(item.sales) || 0;
             const closing = opening + purchase - sales;
+            params.push(item.category, opening, purchase, sales, closing);
+          });
 
-            await pool.query(
-              `INSERT INTO statement_items (statement_id, category, opening, purchase, sales, closing)
-               VALUES ($1, $2, $3, $4, $5, $6)`,
-              [id, item.category, opening, purchase, sales, closing]
-            );
-          }
+          await client.query(
+            `INSERT INTO statement_items (statement_id, category, opening, purchase, sales, closing)
+             VALUES ${valuesSql}`,
+            params
+          );
         }
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
 
         // Get updated statement and items
-        const statementResult = await pool.query('SELECT * FROM liter_statements WHERE id = $1', [id]);
-        const itemsResult = await pool.query(
+        const statementResult = await client.query('SELECT * FROM liter_statements WHERE id = $1', [id]);
+        const itemsResult = await client.query(
           'SELECT * FROM statement_items WHERE statement_id = $1 ORDER BY category',
           [id]
         );
@@ -437,8 +455,10 @@ router.put('/:id',
           message: 'Liter statement updated successfully'
         });
       } catch (error) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         throw error;
+      } finally {
+        client.release();
       }
     } catch (error) {
       next(error);

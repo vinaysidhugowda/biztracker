@@ -1,29 +1,14 @@
 const jwt = require('jsonwebtoken');
-const redisClient = require('../database/redis');
 const { safeGet } = require('../database/redis');
 const { pool } = require('../database/connection');
-
-// Security: JWT_SECRET must be set in production
-const isProduction = process.env.NODE_ENV === 'production';
-const JWT_SECRET = process.env.JWT_SECRET;
-
-if (isProduction && !JWT_SECRET) {
-  console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET is not set in production environment!');
-  console.error('❌ Server cannot start without a secure JWT_SECRET.');
-  process.exit(1);
-}
-
-if (!JWT_SECRET) {
-  console.warn('⚠️  WARNING: JWT_SECRET is not set. Using fallback for development only.');
-  console.warn('⚠️  This fallback should NEVER be used in production!');
-}
-
-const JWT_SECRET_FINAL = JWT_SECRET || 'your_jwt_secret_change_in_production';
+const { JWT_SECRET_FINAL } = require('../config/env');
+const { getTokenFromRequest, redactSensitiveFields } = require('../utils/authToken');
+const { hasPermission } = require('../utils/permissions');
 
 // Verify JWT token
 const authenticate = async (req, res, next) => {
   try {
-    const token = req.headers.authorization?.split(' ')[1] || req.cookies?.token;
+    const token = getTokenFromRequest(req);
 
     if (!token) {
       return res.status(401).json({ error: 'Authentication required' });
@@ -37,7 +22,7 @@ const authenticate = async (req, res, next) => {
 
     // Verify token
     const decoded = jwt.verify(token, JWT_SECRET_FINAL);
-    
+
     // Get user from database
     const userResult = await pool.query(
       'SELECT id, name, phone, shop_name, roles, is_active FROM users WHERE id = $1',
@@ -48,7 +33,11 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found or inactive' });
     }
 
-    // Attach user info from database along with role info from token
+    // Attach user info from database along with role info from token.
+    // Permission checks (requirePermission/enforceStaffRestrictions) always
+    // re-verify against the database rather than trusting these embedded
+    // values, so a demoted/edited user is restricted immediately rather than
+    // waiting for their token to expire.
     req.user = {
       ...userResult.rows[0],
       currentRole: decoded.currentRole || null,
@@ -95,10 +84,7 @@ const requireAdmin = () => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
-    const isAdmin = userRoles.some(role => role.toLowerCase() === 'admin');
-
-    if (!isAdmin) {
+    if (!isAdmin(req.user)) {
       return res.status(403).json({ error: 'Admin access required' });
     }
 
@@ -106,13 +92,30 @@ const requireAdmin = () => {
   };
 };
 
-// Helper function to check if user is admin
+// Role-detection helpers used throughout this file and by routes/reports.js
+// and routes/activity.js (which used to reimplement this check inline via
+// `.includes('manager')` without normalizing case).
+// Deliberately session-scoped: these check only the role the user selected at
+// login (currentRole / the isX flags derived from it), never the account's
+// full `roles` array. A user can hold multiple roles (e.g. both Manager and
+// Staff, or even Admin) but must only get that role's privileges/restrictions
+// while acting in the session they actually authenticated for - otherwise a
+// Manager+Staff account would always be Staff-restricted regardless of which
+// role they logged in as, and a Manager+Admin account would bypass every
+// permission check even when logged in as Manager.
 const isAdmin = (user) => {
   if (!user) return false;
-  // Check from currentRole first (from token), then fallback to roles array
-  if (user.currentRole === 'Admin' || user.isAdmin) return true;
-  const userRoles = Array.isArray(user.roles) ? user.roles : [];
-  return userRoles.some(role => role.toLowerCase() === 'admin');
+  return user.currentRole === 'Admin' || user.isAdmin === true;
+};
+
+const isManager = (user) => {
+  if (!user) return false;
+  return user.currentRole === 'Manager' || user.isManager === true;
+};
+
+const isStaff = (user) => {
+  if (!user) return false;
+  return user.currentRole === 'Staff' || user.isStaff === true;
 };
 
 // Middleware to enforce Staff restrictions (block PUT/DELETE methods unless user has specific permissions)
@@ -121,20 +124,14 @@ const enforceStaffRestrictions = async (req, res, next) => {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
-  // Check if user is Staff
-  const isStaff = req.user.currentRole === 'Staff' || req.user.isStaff || 
-                  (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'staff'));
-
-  if (isStaff) {
+  if (isStaff(req.user)) {
     // Block PUT and DELETE methods for Staff UNLESS they have specific permissions
     if (req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
-      // Check if user has specific permissions for this operation
-      // Determine module from route path or baseUrl
       let module = null;
       const fullPath = req.originalUrl || req.url || req.path || '';
       const baseUrl = req.baseUrl || '';
       const combinedPath = (baseUrl + fullPath).toLowerCase();
-      
+
       if (combinedPath.includes('daily-business') || combinedPath.includes('daily_business')) {
         module = 'daily_business';
       } else if (combinedPath.includes('/api/stock') || combinedPath.includes('stock-check') || combinedPath.includes('stock_check')) {
@@ -144,50 +141,19 @@ const enforceStaffRestrictions = async (req, res, next) => {
       }
 
       if (module) {
-        // Check if user has permission from token
-        if (req.user.permissionsByModule && req.user.permissionsByModule[module]) {
+        try {
           const requiredPermission = req.method === 'DELETE' ? 'delete' : 'edit';
-          if (req.user.permissionsByModule[module].includes(requiredPermission)) {
-            // User has permission, allow the operation
+          const allowed = await hasPermission(req.user.id, 'staff', module, requiredPermission);
+          if (allowed) {
             return next();
           }
-        }
-
-        // Check user_role_permissions from database
-        try {
-          const userPermissionResult = await pool.query(
-            `SELECT permissions 
-             FROM user_role_permissions 
-             WHERE user_id = $1 AND role = 'staff' AND module = $2`,
-            [req.user.id, module]
-          );
-
-          if (userPermissionResult.rows.length > 0) {
-            const userPermissions = userPermissionResult.rows[0].permissions || [];
-            const requiredPermission = req.method === 'DELETE' ? 'delete' : 'edit';
-            if (Array.isArray(userPermissions) && userPermissions.includes(requiredPermission)) {
-              // Update req.user with fresh permissions
-              if (!req.user.permissionsByModule) {
-                req.user.permissionsByModule = {};
-              }
-              if (!req.user.permissionsByModule[module]) {
-                req.user.permissionsByModule[module] = [];
-              }
-              if (!req.user.permissionsByModule[module].includes(requiredPermission)) {
-                req.user.permissionsByModule[module].push(requiredPermission);
-              }
-              // User has permission, allow the operation
-              return next();
-            }
-          }
         } catch (error) {
-          console.error('Error checking user permissions:', error);
+          console.error('Error checking staff permissions:', error);
         }
       }
 
-      // No permission found, block the operation
-      return res.status(403).json({ 
-        error: 'Access denied: Staff role can only create and view records. Edit and delete operations require specific permissions.' 
+      return res.status(403).json({
+        error: 'Access denied: Staff role can only create and view records. Edit and delete operations require specific permissions.'
       });
     }
   }
@@ -203,33 +169,25 @@ const enforceDataIsolation = (req, res, next) => {
   }
 
   // Admin bypasses data isolation
-  const userIsAdmin = isAdmin(req.user);
-  if (userIsAdmin) {
+  if (isAdmin(req.user)) {
     return next();
   }
 
   // For Manager and Staff, add user_id filter for GET requests
-  if (req.method === 'GET') {
-    const currentRole = req.user.currentRole;
-    const isManager = currentRole === 'Manager' || req.user.isManager ||
-                      (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'manager'));
-    const userIsStaff = currentRole === 'Staff' || req.user.isStaff ||
-                        (Array.isArray(req.user.roles) && req.user.roles.some(r => r.toLowerCase() === 'staff'));
-
-    // Apply data isolation for Manager and Staff
-    if (isManager || userIsStaff) {
-      // Store user_id for use in route handlers
-      req.dataIsolation = {
-        userId: req.user.id,
-        enforced: true
-      };
-    }
+  if (req.method === 'GET' && (isManager(req.user) || isStaff(req.user))) {
+    req.dataIsolation = {
+      userId: req.user.id,
+      enforced: true
+    };
   }
 
   next();
 };
 
-// Check permission for specific module
+// Check permission for specific module. Always verified against the database
+// (via hasPermission) rather than trusting the JWT's embedded permissions, so
+// that permission changes take effect on the user's very next request instead
+// of waiting up to JWT_EXPIRES_IN for the stale token to expire.
 const requirePermission = (module, permission) => {
   return async (req, res, next) => {
     try {
@@ -237,89 +195,17 @@ const requirePermission = (module, permission) => {
         return res.status(401).json({ error: 'Authentication required' });
       }
 
-      // Admin always has all permissions
-      if (req.user.isAdmin || req.user.currentRole === 'Admin') {
+      if (isAdmin(req.user)) {
         return next();
       }
 
-      // Check permissions from token first (faster)
-      if (req.user.permissionsByModule && req.user.permissionsByModule[module]) {
-        if (req.user.permissionsByModule[module].includes(permission)) {
-          return next();
-        }
-      }
-
-      // Fallback: Check permissions from database
-      // First check user_role_permissions (user-specific), then role_permissions
       const currentRole = req.user.currentRole;
       if (!currentRole) {
         return res.status(403).json({ error: 'No role assigned' });
       }
 
-      const normalizedRole = currentRole.toLowerCase();
-      const userId = req.user.id;
-
-      // For Manager and Staff, check user_role_permissions first
-      if (normalizedRole === 'manager' || normalizedRole === 'staff') {
-        const userPermissionResult = await pool.query(
-          `SELECT permissions 
-           FROM user_role_permissions 
-           WHERE user_id = $1 AND role = $2 AND module = $3`,
-          [userId, normalizedRole, module]
-        );
-
-        if (userPermissionResult.rows.length > 0) {
-          const userPermissions = userPermissionResult.rows[0].permissions || [];
-          if (Array.isArray(userPermissions) && userPermissions.includes(permission)) {
-            // Update req.user with fresh permissions for next request
-            if (!req.user.permissionsByModule) {
-              req.user.permissionsByModule = {};
-            }
-            if (!req.user.permissionsByModule[module]) {
-              req.user.permissionsByModule[module] = [];
-            }
-            if (!req.user.permissionsByModule[module].includes(permission)) {
-              req.user.permissionsByModule[module].push(permission);
-            }
-            return next();
-          }
-          // If user_role_permissions exists but doesn't have this permission, deny access
-          return res.status(403).json({ error: 'Insufficient permissions' });
-        }
-      }
-
-      // Fallback to role_permissions if no user-specific permissions found
-      // Get role ID
-      const roleResult = await pool.query(
-        'SELECT id FROM roles WHERE name = $1',
-        [currentRole]
-      );
-
-      if (roleResult.rows.length === 0) {
-        return res.status(403).json({ error: 'Role not found' });
-      }
-
-      const roleId = roleResult.rows[0].id;
-
-      // Check if role has the required permission
-      const permissionResult = await pool.query(
-        `SELECT COUNT(*) FROM role_permissions rp
-         INNER JOIN permissions p ON rp.permission_id = p.id
-         WHERE rp.role_id = $1 AND p.module = $2 AND p.name = $3`,
-        [roleId, module, permission]
-      );
-
-      if (parseInt(permissionResult.rows[0].count) > 0) {
-        // Update req.user with fresh permissions for next request
-        if (!req.user.permissionsByModule) {
-          req.user.permissionsByModule = {};
-        }
-        if (!req.user.permissionsByModule[module]) {
-          req.user.permissionsByModule[module] = [];
-        }
-        if (!req.user.permissionsByModule[module].includes(permission)) {
-          req.user.permissionsByModule[module].push(permission);
-        }
+      const allowed = await hasPermission(req.user.id, currentRole, module, permission);
+      if (allowed) {
         return next();
       }
 
@@ -337,20 +223,20 @@ const logActivity = async (req, res, next) => {
     // Log after response is sent
     // Only log CREATE, UPDATE, DELETE operations (not GET requests)
     if (req.user && res.statusCode < 400 && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      
+
       // Map routes to meaningful action descriptions
       const actionMap = {
         // Daily Business
         'POST /api/daily-business': () => 'Created Daily Business Entry',
         'PUT /api/daily-business': (path) => `Updated Daily Business Entry`,
         'DELETE /api/daily-business': (path) => 'Deleted Daily Business Entry',
-        
+
         // Stock Check
         'POST /api/stock/check': () => 'Added Stock Entry',
         'POST /api/stock/brands': () => 'Created New Brand',
         'PUT /api/stock/brands': (path) => 'Updated Brand',
         'DELETE /api/stock/brands': (path) => 'Deleted Brand',
-        
+
         // Liter Statement
         'POST /api/liter-statement': () => 'Created Liter Statement',
         'PUT /api/liter-statement': (path) => 'Updated Liter Statement',
@@ -372,14 +258,14 @@ const logActivity = async (req, res, next) => {
       const routeKey = `${req.method} ${req.path}`;
       const actionKey = `${req.method} ${req.path.split('/').slice(0, -1).join('/')}`;
       const getAction = actionMap[routeKey] || actionMap[actionKey];
-      
+
       let action = `${req.method} ${req.path}`;
       if (getAction) {
         action = typeof getAction === 'function' ? getAction(req.path) : getAction;
       } else {
         // Fallback: create user-friendly action from method and module
-        const actionType = req.method === 'POST' ? 'Created' : 
-                          req.method === 'PUT' || req.method === 'PATCH' ? 'Updated' : 
+        const actionType = req.method === 'POST' ? 'Created' :
+                          req.method === 'PUT' || req.method === 'PATCH' ? 'Updated' :
                           req.method === 'DELETE' ? 'Deleted' : '';
         const moduleName = module === 'daily_business' ? 'Daily Business Entry' :
                           module === 'stock_check' ? 'Stock Entry' :
@@ -395,7 +281,7 @@ const logActivity = async (req, res, next) => {
           method: req.method,
           path: req.path,
           statusCode: res.statusCode,
-          ...(req.body && Object.keys(req.body).length > 0 ? { data: req.body } : {})
+          ...(req.body && Object.keys(req.body).length > 0 ? { data: redactSensitiveFields(req.body) } : {})
         },
         ip_address: req.ip || req.connection.remoteAddress,
         user_agent: req.get('user-agent')
@@ -419,7 +305,8 @@ module.exports = {
   requirePermission,
   logActivity,
   isAdmin,
+  isManager,
+  isStaff,
   enforceStaffRestrictions,
   enforceDataIsolation
 };
-

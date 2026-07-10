@@ -14,13 +14,11 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
     { id: 'daily-business', icon: 'fas fa-business-time', label: 'Daily Business', page: 'daily-business' },
     { id: 'stock-check', icon: 'fas fa-boxes', label: 'Stock Check', page: 'stock-check' },
     { id: 'liter-statement', icon: 'fas fa-file-alt', label: 'Liter Statement', page: 'liter-statement' },
-    // User Management - Admin only
-    ...(isAdmin ? [{
-      id: 'users',
-      icon: 'fas fa-users',
-      label: 'User Management',
-      page: 'users'
-    }] : []),
+    // User Management & Roles - Admin only
+    ...(isAdmin ? [
+      { id: 'users', icon: 'fas fa-users', label: 'User Management', page: 'users' },
+      { id: 'roles', icon: 'fas fa-user-tag', label: 'Roles & Permissions', page: 'roles' }
+    ] : []),
     { id: 'reports', icon: 'fas fa-chart-bar', label: 'Reports', page: 'reports' }
   ];
 

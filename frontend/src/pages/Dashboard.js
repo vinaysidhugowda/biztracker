@@ -6,6 +6,7 @@ import StockCheckPage from '../components/pages/StockCheckPage';
 import LiterStatementPage from '../components/pages/LiterStatementPage';
 import UsersPage from '../components/pages/UsersPage';
 import CreateUserPage from '../components/pages/CreateUserPage';
+import RolesPage from '../components/pages/RolesPage';
 import ReportsPage from '../components/pages/ReportsPage';
 
 const Dashboard = () => {
@@ -58,6 +59,8 @@ const Dashboard = () => {
           setUsersRefreshKey(prev => prev + 1);
           handlePageChange('users');
         }} />;
+      case 'roles':
+        return <RolesPage />;
       case 'reports':
         return <ReportsPage />;
       default:

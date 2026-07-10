@@ -2,10 +2,13 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../utils/api';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import { getErrorMessage, formatRupee, formatDate, parseNum } from '../../utils/errorHandler';
+import Pagination from '../common/Pagination';
 
 const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const { hasPermission } = useAuth();
+  const toast = useToast();
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -348,7 +351,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       // Check if selected date is not the next consecutive date
       if (selectedDate.getTime() !== nextConsecutiveDate.getTime()) {
         const nextDateStr = nextConsecutiveDate.toISOString().split('T')[0];
-        alert(`You must enter dates consecutively. The last entry was on ${new Date(latestDate).toLocaleDateString()}. Please select the next day: ${new Date(nextDateStr).toLocaleDateString()}`);
+        toast.error(`You must enter dates consecutively. The last entry was on ${new Date(latestDate).toLocaleDateString()}. Please select the next day: ${new Date(nextDateStr).toLocaleDateString()}`);
         // Reset to the next consecutive date
         setFormData(prev => ({
           ...prev,
@@ -477,10 +480,10 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
       if (editingRecord) {
         await api.put(`/daily-business/${editingRecord.id}`, payload);
-        alert('Record updated successfully!');
+        toast.success('Record updated successfully!');
       } else {
         await api.post('/daily-business', payload);
-        alert('Record created successfully!');
+        toast.success('Record created successfully!');
       }
 
       resetForm();
@@ -488,7 +491,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     } catch (error) {
       console.error('Error submitting:', error);
       const errorMessage = getErrorMessage(error);
-      alert(errorMessage);
+      toast.error(errorMessage);
     }
   };
 
@@ -590,12 +593,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
     try {
       await api.delete(`/daily-business/${id}`);
-      alert('Record deleted successfully!');
+      toast.success('Record deleted successfully!');
       loadRecords();
     } catch (error) {
       console.error('Error deleting:', error);
       const errorMessage = getErrorMessage(error);
-      alert(errorMessage);
+      toast.error(errorMessage);
     }
   };
 
@@ -881,7 +884,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
   const handleExportAll = () => {
     if (filteredRecords.length === 0) {
-      alert('No records to export');
+      toast.error('No records to export');
       return;
     }
     generatePDF(filteredRecords, 'All_Business_Records.pdf');
@@ -1539,50 +1542,9 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
             
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex flex-col sm:flex-row justify-center items-center gap-2 sm:gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-[#f8fafc] rounded-lg sm:rounded-xl">
-                <button
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={currentPage === 1}
-                  className={`w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-[#e6e9ef] text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all min-h-[36px] sm:min-h-[auto] ${
-                    currentPage === 1
-                      ? 'bg-[#f1f5f9] text-[#94a3b8] cursor-not-allowed'
-                      : 'bg-white text-[#334155] hover:bg-gray-50 cursor-pointer'
-                  }`}
-                >
-                  <i className="fas fa-chevron-left text-[10px] sm:text-xs"></i> <span>Previous</span>
-                </button>
-                
-                <div className="flex gap-1 items-center flex-wrap justify-center">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`px-2.5 sm:px-3 py-2 rounded-lg border border-[#e6e9ef] text-xs sm:text-sm min-w-[36px] sm:min-w-[40px] transition-all min-h-[36px] sm:min-h-[auto] ${
-                        currentPage === page
-                          ? 'bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white font-bold'
-                          : 'bg-white text-[#334155] hover:bg-gray-50 font-semibold cursor-pointer'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                </div>
-                
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={currentPage === totalPages}
-                  className={`w-full sm:w-auto px-3 sm:px-4 py-2 rounded-lg border border-[#e6e9ef] text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-all min-h-[36px] sm:min-h-[auto] ${
-                    currentPage === totalPages
-                      ? 'bg-[#f1f5f9] text-[#94a3b8] cursor-not-allowed'
-                      : 'bg-white text-[#334155] hover:bg-gray-50 cursor-pointer'
-                  }`}
-                >
-                  <span>Next</span> <i className="fas fa-chevron-right text-[10px] sm:text-xs"></i>
-                </button>
-                
-                <div className="w-full sm:w-auto text-center sm:text-left px-2 sm:px-3 py-2 bg-white rounded-lg border border-[#e6e9ef] text-xs sm:text-sm text-[#64748b] font-semibold">
-                  Page {currentPage} of {totalPages}
-                </div>
+              <div className="flex flex-col items-center gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-gray-50 rounded-lg sm:rounded-xl">
+                <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
               </div>
             )}
           </>

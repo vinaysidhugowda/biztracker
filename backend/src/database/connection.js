@@ -32,21 +32,20 @@ if (enableSSL) {
 
 const pool = new Pool(poolConfig);
 
-// Monitor pool statistics periodically (for debugging)
-if (process.env.NODE_ENV === 'development') {
-  setInterval(() => {
-    const poolStats = {
-      totalCount: pool.totalCount,
-      idleCount: pool.idleCount,
-      waitingCount: pool.waitingCount
-    };
-    
-    // Warn if pool is getting exhausted
-    if (poolStats.totalCount >= pool.options.max * 0.8) {
-      console.warn('⚠️  Database pool usage high:', poolStats);
-    }
-  }, 60000); // Check every minute
-}
+// Monitor pool statistics periodically - this matters most in production,
+// so it deliberately runs in every environment (not gated behind NODE_ENV).
+setInterval(() => {
+  const poolStats = {
+    totalCount: pool.totalCount,
+    idleCount: pool.idleCount,
+    waitingCount: pool.waitingCount
+  };
+
+  // Warn if pool is getting exhausted
+  if (poolStats.totalCount >= pool.options.max * 0.8) {
+    console.warn('⚠️  Database pool usage high:', poolStats);
+  }
+}, 60000); // Check every minute
 
 // Handle pool errors gracefully without crashing
 pool.on('error', (err, client) => {

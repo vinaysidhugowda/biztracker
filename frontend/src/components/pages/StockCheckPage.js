@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import AddBrandModal from '../AddBrandModal';
+import Pagination from '../common/Pagination';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -11,6 +13,7 @@ if (typeof window !== 'undefined') {
 
 const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
   const { hasPermission } = useAuth();
+  const toast = useToast();
 
   // View state: 'list' or 'form'
   const [view, setView] = useState('list');
@@ -133,18 +136,18 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       setRecords([]);
       if (error.response) {
         if (error.response.status === 401) {
-          alert('Your session has expired. Please log in again.');
+          toast.error('Your session has expired. Please log in again.');
         } else if (error.response.status === 403) {
-          alert('You do not have permission to view stock check records.');
+          toast.error('You do not have permission to view stock check records.');
         } else if (error.response.data && error.response.data.error) {
-          alert(`Error: ${error.response.data.error}`);
+          toast.error(`Error: ${error.response.data.error}`);
         } else {
-          alert('Failed to load stock check records. Please try again.');
+          toast.error('Failed to load stock check records. Please try again.');
         }
       } else if (error.request) {
-        alert('Network error: Could not connect to server. Please check your connection and try again.');
+        toast.error('Network error: Could not connect to server. Please check your connection and try again.');
       } else {
-        alert('Failed to load stock check records. Please try again.');
+        toast.error('Failed to load stock check records. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -158,18 +161,6 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     }
 
     const normalized = {};
-
-    const toInt = (value) => {
-      if (value === null || value === undefined || value === '') return 0;
-      const intVal = typeof value === 'number' ? value : parseInt(value, 10);
-      return Number.isNaN(intVal) ? 0 : intVal;
-    };
-
-    const toNumber = (value) => {
-      if (value === null || value === undefined || value === '') return 0;
-      const numVal = typeof value === 'number' ? value : parseFloat(value);
-      return Number.isNaN(numVal) ? 0 : parseFloat(numVal.toFixed(2));
-    };
 
     Object.keys(stockData).forEach(categoryName => {
       const brands = Array.isArray(stockData[categoryName]) ? stockData[categoryName] : [];
@@ -272,7 +263,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       } else if (error.message) {
         errorMessage = `Network error: ${error.message}`;
       }
-      alert(errorMessage);
+      toast.error(errorMessage);
     } finally {
       setTemplateLoading(false);
     }
@@ -324,7 +315,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       
       const record = response.data.record;
       if (!record) {
-        alert('Record not found');
+        toast.error('Record not found');
         return;
       }
 
@@ -369,7 +360,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       }
     } catch (error) {
       console.error('Error loading record:', error);
-      alert('Failed to load record');
+      toast.error('Failed to load record');
     }
   };
 
@@ -379,7 +370,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       
       const record = response.data.record;
       if (!record) {
-        alert('Record not found');
+        toast.error('Record not found');
         return;
       }
 
@@ -424,7 +415,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       }
     } catch (error) {
       console.error('Error loading record for edit:', error);
-      alert('Failed to load record');
+      toast.error('Failed to load record');
     }
   };
 
@@ -450,20 +441,20 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           errorMessage = error.response.data.error;
         }
       }
-      alert(errorMessage);
+      toast.error(errorMessage);
     }
   };
 
   const saveStockCheck = async () => {
     if (!checkDate) {
-      alert('Please select a stock check date.');
+      toast.error('Please select a stock check date.');
       return;
     }
 
     // Validate date format
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(checkDate)) {
-      alert('Please select a valid stock check date.');
+      toast.error('Please select a valid stock check date.');
       return;
     }
 
@@ -472,7 +463,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     if (selectedDate > today) {
-      alert('Stock check date cannot be in the future.');
+      toast.error('Stock check date cannot be in the future.');
       return;
     }
 
@@ -482,7 +473,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     });
 
     if (incompleteCategories.length > 0) {
-      alert(`Please add at least one brand to every category. Missing: ${incompleteCategories.map(cat => cat.name).join(', ')}`);
+      toast.error(`Please add at least one brand to every category. Missing: ${incompleteCategories.map(cat => cat.name).join(', ')}`);
       return;
     }
 
@@ -493,14 +484,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     });
 
     if (!hasData) {
-      alert('Please add at least one brand before saving the stock check.');
+      toast.error('Please add at least one brand before saving the stock check.');
       return;
     }
 
     try {
       const token = localStorage.getItem('token');
       if (!token) {
-        alert('You are not authenticated. Please log in again.');
+        toast.error('You are not authenticated. Please log in again.');
         return;
       }
 
@@ -574,7 +565,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       });
 
       if (Object.keys(stockData).length === 0) {
-        alert('Please add at least one brand with a name before saving.');
+        toast.error('Please add at least one brand with a name before saving.');
         return;
       }
 
@@ -594,7 +585,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         await api.post(endpoint, payload);
       }
 
-      alert(currentRecordId ? 'Stock check updated successfully!' : 'Stock check saved successfully!');
+      toast.success(currentRecordId ? 'Stock check updated successfully!' : 'Stock check saved successfully!');
       showRecordsList();
     } catch (error) {
       console.error('Error saving stock check:', error);
@@ -625,7 +616,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         errorMessage = error.message;
       }
       
-      alert(errorMessage);
+      toast.error(errorMessage);
     }
   };
 
@@ -676,7 +667,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       });
     } catch (error) {
       console.error('Error updating brand preferences:', error);
-      alert('Failed to save brand preferences. Please try again.');
+      toast.error('Failed to save brand preferences. Please try again.');
     }
   };
 
@@ -709,7 +700,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       });
     } catch (error) {
       console.error('Error removing brand preference:', error);
-      alert('Failed to update brand preferences. Please try again.');
+      toast.error('Failed to update brand preferences. Please try again.');
     }
   };
 
@@ -787,11 +778,6 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     });
   };
 
-  const getCategoryTotals = (categoryName) => {
-    const brands = currentStockState[categoryName] || [];
-    return brands.reduce((sum, brand) => sum + (brand.closingBalance || 0), 0);
-  };
-
   const getCategorySalesIncome = (categoryName) => {
     const brands = currentStockState[categoryName] || [];
     return brands.reduce((sum, brand) => sum + (brand.salesIncome || 0), 0);
@@ -801,8 +787,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const handleInputFocus = (e) => {
     if (!isViewMode) {
       e.target.select(); // Select all text on focus for easy replacement
-      e.target.style.borderColor = '#2563eb';
-      e.target.style.boxShadow = '0 0 0 2px rgba(37, 99, 235, 0.1)';
+      e.target.style.borderColor = '#4361ee';
+      e.target.style.boxShadow = '0 0 0 2px rgba(67, 97, 238, 0.1)';
     }
   };
 
@@ -945,7 +931,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       
       const record = response.data.record;
       if (!record) {
-        alert('Record not found');
+        toast.error('Record not found');
         return;
       }
 
@@ -958,7 +944,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             : record.stock_data;
         } catch (error) {
           console.error('Error parsing stock_data:', error);
-          alert('Failed to parse stock data');
+          toast.error('Failed to parse stock data');
           return;
         }
       }
@@ -1145,11 +1131,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       if (html2pdf) {
         html2pdf().set(opt).from(content).save();
       } else {
-        alert('PDF generation library not loaded');
+        toast.error('PDF generation library not loaded');
       }
     } catch (error) {
       console.error('Error generating PDF:', error);
-      alert('Failed to generate PDF');
+      toast.error('Failed to generate PDF');
     }
   };
 
@@ -1157,7 +1143,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     return (
       <div style={{
         minHeight: '100vh',
-        background: 'linear-gradient(120deg, #fceabb, #f8b500)',
+        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center'
@@ -1191,8 +1177,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             transition: all 0.15s ease !important;
           }
           .excel-input:focus {
-            border-color: #2563eb !important;
-            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1) !important;
+            border-color: #4361ee !important;
+            box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.1) !important;
             outline: none !important;
           }
           .excel-input:hover:not(:focus) {
@@ -1201,7 +1187,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         `}</style>
         <div style={{
           minHeight: '100vh',
-          background: 'linear-gradient(120deg, #fceabb, #f8b500)',
+          background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
           padding: '24px',
           fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
         }}>
@@ -1228,7 +1214,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 <button
                   onClick={createNewStockCheck}
                   style={{
-                    background: 'linear-gradient(90deg, #6a11cb, #2575fc)',
+                    background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
                     color: '#fff',
                     border: 'none',
                     padding: '10px 16px',
@@ -1239,16 +1225,16 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px',
-                    boxShadow: '0 8px 20px rgba(37,117,252,0.12)',
+                    boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
                     transition: 'all 0.3s ease'
                   }}
                   onMouseEnter={(e) => {
                     e.target.style.transform = 'translateY(-2px)';
-                    e.target.style.boxShadow = '0 12px 25px rgba(37,117,252,0.2)';
+                    e.target.style.boxShadow = '0 12px 25px rgba(67,97,238,0.2)';
                   }}
                   onMouseLeave={(e) => {
                     e.target.style.transform = 'translateY(0)';
-                    e.target.style.boxShadow = '0 8px 20px rgba(37,117,252,0.12)';
+                    e.target.style.boxShadow = '0 8px 20px rgba(67,97,238,0.12)';
                   }}
                 >
                   <i className="fas fa-plus"></i> Create Stock Check
@@ -1265,7 +1251,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
             overflowX: 'auto'
           }}>
-            <h4 style={{ margin: '0 0 14px 0', color: '#0f2b57', fontSize: '15px' }}>
+            <h4 style={{ margin: '0 0 14px 0', color: '#1e293b', fontSize: '15px' }}>
               Stock Check History
             </h4>
             {records.length === 0 ? (
@@ -1408,93 +1394,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 
                 {/* Pagination Controls */}
                 {totalPages > 1 && (
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    gap: '8px',
-                    marginTop: '20px',
-                    padding: '15px',
-                    background: '#f8fafc',
-                    borderRadius: '8px'
-                  }}>
-                    <button
-                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                      disabled={currentPage === 1}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: '6px',
-                        border: '1px solid #e6e9ef',
-                        background: currentPage === 1 ? '#f1f5f9' : '#ffffff',
-                        color: currentPage === 1 ? '#94a3b8' : '#334155',
-                        cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                        fontSize: '14px',
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.2s'
-                      }}
-                    >
-                      <i className="fas fa-chevron-left"></i> Previous
-                    </button>
-                    
-                    <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                        <button
-                          key={page}
-                          onClick={() => setCurrentPage(page)}
-                          style={{
-                            padding: '8px 12px',
-                            borderRadius: '6px',
-                            border: '1px solid #e6e9ef',
-                            background: currentPage === page ? 'linear-gradient(90deg, #6a11cb, #2575fc)' : '#ffffff',
-                            color: currentPage === page ? '#ffffff' : '#334155',
-                            cursor: 'pointer',
-                            fontSize: '14px',
-                            fontWeight: currentPage === page ? 700 : 600,
-                            minWidth: '40px',
-                            transition: 'all 0.2s'
-                          }}
-                        >
-                          {page}
-                        </button>
-                      ))}
-                    </div>
-                    
-                    <button
-                      onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                      disabled={currentPage === totalPages}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: '6px',
-                        border: '1px solid #e6e9ef',
-                        background: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
-                        color: currentPage === totalPages ? '#94a3b8' : '#334155',
-                        cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-                        fontSize: '14px',
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        transition: 'all 0.2s'
-                      }}
-                    >
-                      Next <i className="fas fa-chevron-right"></i>
-                    </button>
-                    
-                    <div style={{
-                      marginLeft: '16px',
-                      padding: '6px 12px',
-                      background: '#ffffff',
-                      borderRadius: '6px',
-                      border: '1px solid #e6e9ef',
-                      fontSize: '13px',
-                      color: '#64748b',
-                      fontWeight: 600
-                    }}>
-                      Page {currentPage} of {totalPages}
-                    </div>
+                  <div className="mt-5 pt-4 border-t border-gray-100 flex flex-col items-center gap-2">
+                    <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                    <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
                   </div>
                 )}
               </>
@@ -1537,8 +1439,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           transition: all 0.15s ease !important;
         }
         .excel-input:focus {
-          border-color: #2563eb !important;
-          box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1) !important;
+          border-color: #4361ee !important;
+          box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.1) !important;
           outline: none !important;
         }
         .excel-input:hover:not(:focus) {
@@ -1547,7 +1449,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       `}</style>
       <div style={{
         minHeight: '100vh',
-        background: 'linear-gradient(120deg, #fceabb, #f8b500)',
+        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
         padding: '24px',
         fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
       }}>
@@ -1562,7 +1464,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           gap: '12px'
         }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '24px', color: '#0f2b57' }}>
+            <h1 style={{ margin: 0, fontSize: '24px', color: '#1e293b' }}>
               {isViewMode ? 'View Stock Check' : 'Stock Check'}
             </h1>
             <p style={{ margin: '6px 0 0 0', color: '#7b8aa3', fontSize: '12px' }}>
@@ -1570,7 +1472,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: '#0f2b57' }}>
+            <label style={{ fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
               Stock Date
             </label>
             <input
@@ -1598,7 +1500,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               <button
                 onClick={saveStockCheck}
                 style={{
-                  background: 'linear-gradient(90deg, #6a11cb, #2575fc)',
+                  background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
                   color: '#fff',
                   border: 'none',
                   padding: '10px 16px',
@@ -1609,7 +1511,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  boxShadow: '0 8px 20px rgba(37,117,252,0.12)',
+                  boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
                   transition: 'all 0.3s ease'
                 }}
               >
@@ -1619,7 +1521,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             <button
               onClick={showRecordsList}
               style={{
-                background: 'linear-gradient(90deg, #6a11cb, #2575fc)',
+                background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
                 color: '#fff',
                 border: 'none',
                 padding: '10px 16px',
@@ -1630,7 +1532,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                boxShadow: '0 8px 20px rgba(37,117,252,0.12)',
+                boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
                 transition: 'all 0.3s ease'
               }}
             >
@@ -1674,13 +1576,13 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               style={{
                 whiteSpace: 'nowrap',
                 background: activeCategory === category.id 
-                  ? 'linear-gradient(90deg, #6ea8ff, #3366ff)' 
+                  ? 'linear-gradient(90deg, #4cc9f0, #4361ee)' 
                   : '#ffffff',
                 padding: '8px 12px',
                 borderRadius: '999px',
                 cursor: 'pointer',
                 boxShadow: activeCategory === category.id
-                  ? '0 8px 22px rgba(51,102,255,0.16)'
+                  ? '0 8px 22px rgba(67,97,238,0.16)'
                   : '0 2px 6px rgba(0,0,0,0.08)',
                 fontWeight: 600,
                 color: activeCategory === category.id ? '#fff' : '#333',
@@ -1756,14 +1658,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 <button
                   onClick={() => setShowAddBrandModal(true)}
                   style={{
-                    background: 'linear-gradient(90deg, #42a5f5, #1e88e5)',
+                    background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
                     color: '#fff',
                     border: 'none',
                     padding: '8px 12px',
                     borderRadius: '8px',
                     cursor: 'pointer',
                     fontWeight: 700,
-                    boxShadow: '0 8px 20px rgba(66,165,245,0.18)',
+                    boxShadow: '0 8px 20px rgba(67,97,238,0.18)',
                     transition: 'all 0.2s ease'
                   }}
                 >

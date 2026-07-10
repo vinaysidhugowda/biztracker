@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { body, validationResult } = require('express-validator');
 const { pool } = require('../database/connection');
 const { authenticate, requireAdmin, requirePermission, logActivity, isAdmin } = require('../middleware/auth');
+const { SUPER_ADMIN_PHONE } = require('../config/env');
 
 const router = express.Router();
 
@@ -546,8 +547,7 @@ router.delete('/:id', authenticate, requireAdmin(), logActivity, async (req, res
       });
     }
 
-    // Additional hardcoded protection: Check super admin phone number
-    const SUPER_ADMIN_PHONE = '9845557639';
+    // Additional protection: never allow deleting the super admin account
     if (userToDelete.phone === SUPER_ADMIN_PHONE) {
       return res.status(403).json({ 
         error: 'Cannot delete the super admin user. This account is protected.' 

@@ -26,8 +26,21 @@ const isHTTPS = process.env.HTTPS === 'true' || process.env.PROTOCOL === 'https'
 app.use(helmet({
   crossOriginOpenerPolicy: isHTTPS ? { policy: "same-origin" } : false,
   crossOriginEmbedderPolicy: isHTTPS ? { policy: "require-corp" } : false,
-  contentSecurityPolicy: false, // Disable CSP to prevent HTTPS upgrade issues
-  upgradeInsecureRequests: false, // Don't upgrade HTTP to HTTPS
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      // React (CRA) build has no inline scripts; keep script-src locked to self
+      scriptSrc: ["'self'"],
+      // Tailwind/inline style attributes and the Google Fonts stylesheet need these
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdnjs.cloudflare.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com'],
+      imgSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+    },
+    // Don't force HTTP->HTTPS redirects; the app may be served over plain HTTP behind a proxy
+    upgradeInsecureRequests: null,
+  },
 }));
 
 // CORS configuration - restrict to specific domain in production
@@ -81,11 +94,24 @@ if (enableRateLimit) {
     max: RATE_LIMIT_MAX,
     standardHeaders: true,
     legacyHeaders: false,
-    // Allow unlimited auth attempts from same IP so local testing isn't blocked
+    // Login has its own, always-on brute-force limiter below
     skip: (req) => req.path.startsWith('/api/auth/login')
   });
   app.use('/api/', limiter);
 }
+
+// Dedicated login brute-force limiter. Unlike the general API limiter above,
+// this is always active (even outside production) because credential
+// stuffing/brute force protection shouldn't depend on NODE_ENV.
+const LOGIN_RATE_LIMIT_MAX = parseInt(process.env.LOGIN_RATE_LIMIT_MAX || '20', 10);
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: LOGIN_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please try again later.' }
+});
+app.use('/api/auth/login', loginLimiter);
 
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));

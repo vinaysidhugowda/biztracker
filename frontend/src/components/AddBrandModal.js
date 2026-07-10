@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import { API_URL } from '../utils/constants';
+import api from '../utils/api';
+import { useToast } from '../context/ToastContext';
 
 const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds = [] }) => {
+  const toast = useToast();
   const [brands, setBrands] = useState([]);
   const [selectedBrands, setSelectedBrands] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -23,17 +24,14 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
     
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
       const excludeIdsParam = excludeBrandIds.length > 0 ? excludeBrandIds.join(',') : '';
-      const url = `${API_URL}/stock/categories/${categoryId}/brands-for-selection${excludeIdsParam ? `?excludeIds=${excludeIdsParam}` : ''}`;
-      
-      const response = await axios.get(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const url = `/stock/categories/${categoryId}/brands-for-selection${excludeIdsParam ? `?excludeIds=${excludeIdsParam}` : ''}`;
+
+      const response = await api.get(url);
       setBrands(response.data.brands || []);
     } catch (error) {
       console.error('Error fetching brands:', error);
-      alert('Failed to load brands');
+      toast.error('Failed to load brands');
     } finally {
       setLoading(false);
     }
@@ -56,7 +54,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
 
   const handleSubmit = async () => {
     if (selectedBrands.length === 0) {
-      alert('Please select at least one brand');
+      toast.error('Please select at least one brand');
       return;
     }
 
@@ -68,7 +66,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
       onClose?.();
     } catch (error) {
       console.error('Error adding brands:', error);
-      alert('Failed to add brands');
+      toast.error('Failed to add brands');
     } finally {
       setSubmitting(false);
     }
@@ -189,8 +187,8 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
                 minHeight: '40px'
               }}
               onFocus={(e) => {
-                e.target.style.borderColor = '#3b82f6';
-                e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
+                e.target.style.borderColor = '#4361ee';
+                e.target.style.boxShadow = '0 0 0 3px rgba(67, 97, 238, 0.1)';
               }}
               onBlur={(e) => {
                 e.target.style.borderColor = '#d1d5db';
@@ -274,7 +272,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
                     alignItems: 'center',
                     padding: '12px',
                     borderRadius: '8px',
-                    border: isBrandSelected(brand.id) ? '2px solid #3b82f6' : isExcluded ? '2px solid #f59e0b' : '2px solid #e5e7eb',
+                    border: isBrandSelected(brand.id) ? '2px solid #4361ee' : isExcluded ? '2px solid #f59e0b' : '2px solid #e5e7eb',
                     background: isBrandSelected(brand.id) ? '#eff6ff' : isExcluded ? '#fef3c7' : isHighlighted ? '#fef3c7' : '#ffffff',
                     cursor: isExcluded ? 'not-allowed' : 'pointer',
                     transition: 'all 0.2s',
@@ -381,7 +379,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
               padding: '12px 20px',
               border: 'none',
               borderRadius: '8px',
-              background: selectedBrands.length === 0 ? '#d1d5db' : 'linear-gradient(90deg, #3b82f6, #2563eb)',
+              background: selectedBrands.length === 0 ? '#d1d5db' : 'linear-gradient(90deg, #4361ee, #3f37c9)',
               color: '#ffffff',
               fontSize: '13px',
               fontWeight: 600,

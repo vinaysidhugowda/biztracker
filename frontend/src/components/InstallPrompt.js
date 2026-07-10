@@ -31,7 +31,7 @@ const InstallPrompt = () => {
       (window.innerWidth <= 768);
 
     // Check if Chrome/Edge
-    const isChromeBrowser = /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor) ||
+    const isChromeBrowser = (/Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor)) ||
       /Edg/.test(navigator.userAgent);
     setIsChrome(isChromeBrowser);
 
@@ -53,8 +53,7 @@ const InstallPrompt = () => {
       e.preventDefault();
       setDeferredPrompt(e);
       beforeInstallPromptFiredRef.current = true; // Mark that event has fired
-      console.log('beforeinstallprompt event fired - PWA is installable');
-      
+
       if (shouldShow) {
         // Delay showing prompt by 3 seconds after page load
         installPromptTimeout = setTimeout(() => {
@@ -65,7 +64,6 @@ const InstallPrompt = () => {
 
     // Check if app was just installed
     const handleAppInstalled = () => {
-      console.log('PWA was installed');
       setDeferredPrompt(null);
       setShowInstallPrompt(false);
       beforeInstallPromptFiredRef.current = false; // Reset ref for future checks
@@ -94,7 +92,6 @@ const InstallPrompt = () => {
               // Bug 1 Fix: Use ref to check if beforeinstallprompt has fired (avoids closure issue)
               // Only show fallback if the event hasn't fired yet
               if (!beforeInstallPromptFiredRef.current && !currentStandalone) {
-                console.log('Showing install prompt (fallback - beforeinstallprompt not fired)');
                 return true;
               }
               return !currentStandalone ? true : prev;
@@ -108,7 +105,6 @@ const InstallPrompt = () => {
               window.navigator.standalone ||
               document.referrer.includes('android-app://');
             if (!currentStandalone) {
-              console.log('Showing install prompt (service worker not ready)');
               setShowInstallPrompt(true);
             }
           }, delay);
@@ -121,7 +117,6 @@ const InstallPrompt = () => {
             window.navigator.standalone ||
             document.referrer.includes('android-app://');
           if (!currentStandalone) {
-            console.log('Showing install prompt (no service worker)');
             setShowInstallPrompt(true);
           }
         }, delay);
@@ -193,11 +188,9 @@ const InstallPrompt = () => {
       const { outcome } = await deferredPrompt.userChoice;
 
       if (outcome === 'accepted') {
-        console.log('User accepted the install prompt');
         localStorage.setItem('installPromptShown', 'true');
         localStorage.setItem('installPromptLastShown', Date.now().toString());
       } else {
-        console.log('User dismissed the install prompt');
         localStorage.setItem('installPromptLastShown', Date.now().toString());
       }
 
@@ -233,9 +226,9 @@ const InstallPrompt = () => {
 
   return (
     <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 animate-slide-up">
-      <div className="bg-white rounded-lg shadow-2xl border-2 border-blue-500 p-4 flex items-center gap-4">
+      <div className="bg-white rounded-2xl shadow-2xl border-2 border-primary/30 p-4 flex items-center gap-4">
         <div className="flex-shrink-0">
-          <div className="w-12 h-12 bg-blue-500 rounded-lg flex items-center justify-center">
+          <div className="w-12 h-12 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
             <i className="fas fa-download text-white text-xl"></i>
           </div>
         </div>
@@ -253,7 +246,7 @@ const InstallPrompt = () => {
         <div className="flex gap-2">
           <button
             onClick={handleInstallClick}
-            className="px-4 py-2 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors shadow-md"
+            className="px-4 py-2 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg text-sm font-semibold hover:shadow-lg transition-all"
           >
             Install
           </button>

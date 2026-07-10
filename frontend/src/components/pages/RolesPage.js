@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import PermissionModal from '../modals/PermissionModal';
-import { API_URL } from '../../utils/constants';
 
 const RolesPage = () => {
   const { isAdmin } = useAuth();
@@ -22,7 +21,7 @@ const RolesPage = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get(`${API_URL}/roles`);
+      const response = await api.get('/roles');
       
       // Filter out Admin role - only show Manager and Staff
       const filteredRoles = response.data.roles.filter(

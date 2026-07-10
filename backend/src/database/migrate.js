@@ -45,8 +45,8 @@ async function runMigrations() {
         continue;
       }
       
-      // Regular statement handling
-      currentStatement += line;
+      // Regular statement handling (preserve newlines so -- comments don't swallow next line)
+      currentStatement += line + '\n';
       
       // If line ends with semicolon (and not in DO block), it's a complete statement
       if (line.trim().endsWith(';')) {
@@ -63,9 +63,9 @@ async function runMigrations() {
       statements.push(currentStatement.trim());
     }
     
-    // Execute statements
+    // Execute statements (may include leading -- comment lines; PostgreSQL handles those)
     for (const statement of statements) {
-      if (statement.trim() && !statement.trim().startsWith('--')) {
+      if (statement.trim()) {
         try {
           await pool.query(statement);
         } catch (error) {

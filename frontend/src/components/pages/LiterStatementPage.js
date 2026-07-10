@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import Pagination from '../common/Pagination';
 // Import html2pdf dynamically to avoid SSR issues
 let html2pdf;
 if (typeof window !== 'undefined') {
@@ -9,6 +11,7 @@ if (typeof window !== 'undefined') {
 
 const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
   const { user, hasPermission } = useAuth();
+  const toast = useToast();
   const [view, setView] = useState('list'); // 'list' or 'register'
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -53,11 +56,6 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   // Handle navigation parameters from dashboard
   useEffect(() => {
     if (navigationParams && view === 'list') {
-      if (navigationParams.filterMonth) {
-        // Set month filter if needed
-        const [year, month] = navigationParams.filterMonth.split('-');
-        // You can add month filtering logic here if needed
-      }
       if (navigationParams.statementId) {
         // Find and highlight the statement
         setTimeout(() => {
@@ -176,18 +174,18 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       setStatements([]);
       if (error.response) {
         if (error.response.status === 401) {
-          alert('Your session has expired. Please log in again.');
+          toast.error('Your session has expired. Please log in again.');
         } else if (error.response.status === 403) {
-          alert('You do not have permission to view liter statements.');
+          toast.error('You do not have permission to view liter statements.');
         } else if (error.response.data && error.response.data.error) {
-          alert(`Error: ${error.response.data.error}`);
+          toast.error(`Error: ${error.response.data.error}`);
         } else {
-          alert('Failed to load liter statements. Please try again.');
+          toast.error('Failed to load liter statements. Please try again.');
         }
       } else if (error.request) {
-        alert('Network error: Could not connect to server. Please check your connection and try again.');
+        toast.error('Network error: Could not connect to server. Please check your connection and try again.');
       } else {
-        alert('Failed to load liter statements. Please try again.');
+        toast.error('Failed to load liter statements. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -256,7 +254,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       }, 100);
     } catch (error) {
       console.error('Error loading statement:', error);
-      alert('Failed to load statement');
+      toast.error('Failed to load statement');
     } finally {
       setLoading(false);
     }
@@ -319,10 +317,6 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     return getTotalStock(category) - getValue(category, 'sales');
   };
 
-  const getBeerTotal = (field) => {
-    return getValue(beerBrand, field);
-  };
-
   const getBeerTotalStock = () => {
     return getValue(beerBrand, 'opening') + getValue(beerBrand, 'purchase');
   };
@@ -334,7 +328,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const saveStatement = async () => {
     try {
       if (!formData.month) {
-        alert('Please select a month');
+        toast.error('Please select a month');
         return;
       }
 
@@ -369,17 +363,17 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       
       if (currentStatementId) {
         await api.put(`/liter-statements/${currentStatementId}`, payload);
-        alert('Statement updated successfully!');
+        toast.success('Statement updated successfully!');
       } else {
         await api.post('/liter-statements', payload);
-        alert('Statement saved successfully!');
+        toast.success('Statement saved successfully!');
       }
 
       setView('list');
       loadStatements();
     } catch (error) {
       console.error('Error saving statement:', error);
-      alert(error.response?.data?.error || 'Failed to save statement');
+      toast.error(error.response?.data?.error || 'Failed to save statement');
     } finally {
       setLoading(false);
     }
@@ -393,10 +387,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     try {
       await api.delete(`/liter-statements/${id}`);
       loadStatements();
-      alert('Statement deleted successfully!');
+      toast.success('Statement deleted successfully!');
     } catch (error) {
       console.error('Error deleting statement:', error);
-      alert('Failed to delete statement');
+      toast.error('Failed to delete statement');
     }
   };
 
@@ -411,7 +405,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
       const element = sheetRef.current;
       if (!element) {
-        alert('Report element not found');
+        toast.error('Report element not found');
         return;
       }
 
@@ -483,11 +477,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       if (html2pdf) {
         await html2pdf().set(opt).from(printElement).save();
       } else {
-        alert('PDF generation is not available');
+        toast.error('PDF generation is not available');
       }
     } catch (error) {
       console.error('Error generating PDF:', error);
-      alert('Failed to generate PDF');
+      toast.error('Failed to generate PDF');
     }
   };
 
@@ -571,7 +565,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       <div className="p-2 sm:p-3 md:p-4 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
         <div className="max-w-7xl mx-auto">
           <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div className="bg-gradient-to-r from-primary to-primary-dark text-white p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <h2 className="text-lg sm:text-xl font-bold flex items-center">
                 <i className="fas fa-file-alt mr-2"></i> My Liter Statement Reports
               </h2>
@@ -591,7 +585,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
             {/* Desktop Table View */}
             <div className="hidden md:block p-0 overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white">
+                <thead className="bg-gradient-to-r from-primary to-primary-dark text-white">
                   <tr>
                     <th className="p-3 text-left text-xs font-medium uppercase">Sl No</th>
                     <th className="p-3 text-left text-xs font-medium uppercase">Month</th>
@@ -608,7 +602,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   {loading ? (
                     <tr>
                       <td colSpan="9" className="p-8 text-center">
-                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
                       </td>
                     </tr>
                   ) : statements.length === 0 ? (
@@ -624,7 +618,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                                 resetForm();
                                 setView('register');
                               }}
-                              className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
+                              className="bg-primary hover:bg-primary-dark text-white px-6 py-2 rounded-lg font-semibold transition-colors"
                             >
                               <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
                             </button>
@@ -674,7 +668,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                             {hasPermission('liter_statement', 'view') && (
                               <button
                                 onClick={() => downloadPDF(stmt.id)}
-                                className="bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
+                                className="bg-gradient-to-r from-purple-500 to-primary hover:from-purple-600 hover:to-primary text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
                               >
                                 <i className="fas fa-download"></i> PDF
                               </button>
@@ -692,7 +686,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
             <div className="md:hidden p-4 space-y-4">
               {loading ? (
                 <div className="flex justify-center items-center py-12">
-                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
                 </div>
               ) : statements.length === 0 ? (
                 <div className="text-center py-12">
@@ -706,7 +700,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                           resetForm();
                           setView('register');
                         }}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 rounded-lg font-semibold transition-colors text-sm"
+                        className="bg-primary hover:bg-primary-dark text-white px-6 py-2.5 rounded-lg font-semibold transition-colors text-sm"
                       >
                         <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
                       </button>
@@ -730,7 +724,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       <div className="flex justify-between items-start border-b pb-2">
                         <div>
                           <span className="text-xs text-gray-500">#{serialNumber}</span>
-                          <h3 className="text-base font-bold text-indigo-700">{formatMonth(stmt.month, stmt.year)}</h3>
+                          <h3 className="text-base font-bold text-primary-dark">{formatMonth(stmt.month, stmt.year)}</h3>
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-sm">
@@ -779,7 +773,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                         {hasPermission('liter_statement', 'view') && (
                           <button
                             onClick={() => downloadPDF(stmt.id)}
-                            className="flex-1 bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
+                            className="flex-1 bg-gradient-to-r from-purple-500 to-primary hover:from-purple-600 hover:to-primary text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
                           >
                             <i className="fas fa-download"></i> PDF
                           </button>
@@ -793,50 +787,9 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
             
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex flex-col sm:flex-row justify-center items-center gap-2 sm:gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-gradient-to-r from-indigo-50 to-indigo-100 rounded-xl">
-                <button
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={currentPage === 1}
-                  className={`w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center justify-center gap-2 transition-all min-h-[44px] sm:min-h-[auto] ${
-                    currentPage === 1
-                      ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
-                      : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
-                  }`}
-                >
-                  <i className="fas fa-chevron-left"></i> Previous
-                </button>
-                
-                <div className="flex gap-1 items-center flex-wrap justify-center">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`px-3 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm min-w-[44px] sm:min-w-[40px] transition-all min-h-[44px] sm:min-h-[auto] ${
-                        currentPage === page
-                          ? 'bg-gradient-to-r from-indigo-600 to-indigo-800 text-white font-bold'
-                          : 'bg-white text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                </div>
-                
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={currentPage === totalPages}
-                  className={`w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-lg border border-indigo-200 text-sm font-semibold flex items-center justify-center gap-2 transition-all min-h-[44px] sm:min-h-[auto] ${
-                    currentPage === totalPages
-                      ? 'bg-indigo-100 text-indigo-400 cursor-not-allowed'
-                      : 'bg-white text-indigo-700 hover:bg-indigo-50 cursor-pointer'
-                  }`}
-                >
-                  Next <i className="fas fa-chevron-right"></i>
-                </button>
-                
-                <div className="w-full sm:w-auto text-center sm:text-left px-3 py-2 bg-white rounded-lg border border-indigo-200 text-sm text-indigo-700 font-semibold">
-                  Page {currentPage} of {totalPages}
-                </div>
+              <div className="flex flex-col items-center gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl">
+                <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                <span className="text-xs font-semibold text-primary-dark">Page {currentPage} of {totalPages}</span>
               </div>
             )}
           </div>
@@ -849,7 +802,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     <div className="p-2 sm:p-4 md:p-8 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
       <div className="max-w-7xl mx-auto">
         {/* Control Panel */}
-        <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white rounded-xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-lg">
+        <div className="bg-gradient-to-r from-primary to-primary-dark text-white rounded-xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-lg">
           <div className="flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
               <h1 className="text-lg sm:text-xl font-bold flex items-center">
@@ -925,7 +878,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
               </div>
             </div>
             <div className="text-center flex-1 w-full md:w-auto">
-              <div className="text-center font-extrabold text-lg sm:text-xl md:text-2xl tracking-tight text-indigo-700 mb-1">
+              <div className="text-center font-extrabold text-lg sm:text-xl md:text-2xl tracking-tight text-primary-dark mb-1">
                 MONTHLY LITER STATEMENT
               </div>
               <small className="block font-medium text-xs sm:text-sm text-gray-500 mt-1 flex flex-col sm:flex-row items-center justify-center gap-1">
@@ -968,7 +921,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
             <div className="inline-block min-w-full align-middle">
               <table className="w-full border-collapse border border-gray-300 text-xs sm:text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-teal-50 to-indigo-50 text-gray-700">
+                  <tr className="bg-gradient-to-r from-teal-50 to-primary/5 text-gray-700">
                     <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10 min-w-[120px] sm:min-w-[150px]">Category</th>
                     <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
                       <i className="fas fa-wine-bottle mr-1"></i>BRANDY <span className="text-xs text-gray-500 block">ಬ್ರಾಂಡಿ</span>
@@ -1293,7 +1246,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       {modalOpen && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[95vh] sm:max-h-[90vh] flex flex-col m-2 sm:m-0">
-            <div className="bg-gradient-to-r from-indigo-600 to-indigo-800 text-white p-3 sm:p-4 rounded-t-xl">
+            <div className="bg-gradient-to-r from-primary to-primary-dark text-white p-3 sm:p-4 rounded-t-xl">
               <h2 className="text-base sm:text-lg font-bold flex items-center">
                 <i className="fas fa-calculator mr-2"></i> Calculate {modalData.row} {modalData.brand}
               </h2>

@@ -5,6 +5,21 @@ const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestr
 
 const router = express.Router();
 
+// Convert a date (either a 'YYYY-MM-DD' string from a request body, or a
+// Date object as returned by node-postgres for a DATE column, which it
+// constructs in *local* time) into a day number based only on its calendar
+// year/month/day. Comparing raw Date objects/timestamps here is what caused
+// the original bug: a request-body string parsed by `new Date(str)` is
+// treated as UTC midnight while a DB-returned DATE is local midnight, so the
+// two would disagree by a day whenever the server's UTC offset isn't zero.
+const toDayNumber = (dateInput) => {
+  if (dateInput instanceof Date) {
+    return Date.UTC(dateInput.getFullYear(), dateInput.getMonth(), dateInput.getDate()) / 86400000;
+  }
+  const [year, month, day] = String(dateInput).split('-').map(Number);
+  return Date.UTC(year, month - 1, day) / 86400000;
+};
+
 const limitReasonWords = (text = '', maxWords = 100) => {
   if (!text) return '';
   const words = text.toString().trim().split(/\s+/);
@@ -148,7 +163,7 @@ router.get('/',
         params.push(endDate);
       }
 
-      query += ' ORDER BY business_date DESC, created_at DESC';
+      query += ' ORDER BY business_date DESC, created_at DESC LIMIT 2000';
 
       const result = await pool.query(query, params);
       res.json({ records: result.rows });
@@ -271,23 +286,16 @@ router.post('/',
       );
 
       if (allRecords.rows.length > 0) {
-        const latestDate = new Date(allRecords.rows[0].business_date);
-        const selectedDate = new Date(business_date);
-        
-        // Set time to start of day for accurate comparison
-        latestDate.setHours(0, 0, 0, 0);
-        selectedDate.setHours(0, 0, 0, 0);
-        
-        // Calculate the next consecutive date (latest date + 1 day)
-        const nextConsecutiveDate = new Date(latestDate);
-        nextConsecutiveDate.setDate(nextConsecutiveDate.getDate() + 1);
-        nextConsecutiveDate.setHours(0, 0, 0, 0);
-        
+        const latestDayNumber = toDayNumber(allRecords.rows[0].business_date);
+        const selectedDayNumber = toDayNumber(business_date);
+        const nextConsecutiveDayNumber = latestDayNumber + 1;
+
         // Check if selected date is not the next consecutive date
-        if (selectedDate.getTime() !== nextConsecutiveDate.getTime()) {
-          const nextDateStr = nextConsecutiveDate.toISOString().split('T')[0];
-          return res.status(400).json({ 
-            error: `Dates must be entered consecutively. The last entry was on ${latestDate.toISOString().split('T')[0]}. Please enter the next day: ${nextDateStr}` 
+        if (selectedDayNumber !== nextConsecutiveDayNumber) {
+          const latestDateStr = new Date(latestDayNumber * 86400000).toISOString().split('T')[0];
+          const nextDateStr = new Date(nextConsecutiveDayNumber * 86400000).toISOString().split('T')[0];
+          return res.status(400).json({
+            error: `Dates must be entered consecutively. The last entry was on ${latestDateStr}. Please enter the next day: ${nextDateStr}`
           });
         }
       }

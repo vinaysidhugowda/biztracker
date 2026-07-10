@@ -1,14 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import UserModal from '../modals/UserModal';
+import UserViewModal from '../modals/UserViewModal';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 const UsersPage = ({ onNavigate }) => {
   const { isAdmin, backendOnline } = useAuth();
+  const toast = useToast();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [viewingUser, setViewingUser] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -67,22 +71,31 @@ const UsersPage = ({ onNavigate }) => {
     }
   };
 
+  const handleView = async (user) => {
+    try {
+      const response = await api.get(`/users/${user.id}/view`);
+      setViewingUser(response.data.user);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to load user details');
+    }
+  };
+
   const handleDelete = async (userId, userRoles) => {
     // Prevent deleting admin users - check on frontend as well
     const isAdminUser = Array.isArray(userRoles) && userRoles.some(role => role.toLowerCase() === 'admin');
-    
+
     if (isAdminUser) {
-      alert('Cannot delete admin users. Admin users are protected and cannot be deleted.');
+      toast.error('Cannot delete admin users. Admin users are protected and cannot be deleted.');
       return;
     }
 
     if (window.confirm('Are you sure you want to delete this user?')) {
       try {
         await api.delete(`/users/${userId}`);
+        toast.success('User deleted successfully');
         fetchUsers();
       } catch (error) {
-        const errorMessage = error.response?.data?.error || error.message || 'Failed to delete user';
-        alert(errorMessage);
+        toast.error(error.response?.data?.error || error.message || 'Failed to delete user');
       }
     }
   };
@@ -212,6 +225,13 @@ const UsersPage = ({ onNavigate }) => {
                   <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4">
                     <div className="flex gap-1 sm:gap-2 flex-wrap">
                       <button
+                        onClick={() => handleView(user)}
+                        className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-all duration-300 text-xs sm:text-sm font-semibold flex items-center gap-1 sm:gap-2"
+                        aria-label="View user"
+                      >
+                        <i className="fas fa-eye"></i> <span className="hidden sm:inline">View</span>
+                      </button>
+                      <button
                         onClick={() => handleEdit(user)}
                         className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg hover:shadow-lg transition-all duration-300 text-xs sm:text-sm font-semibold btn-hover-lift flex items-center gap-1 sm:gap-2"
                         aria-label="Edit user"
@@ -241,6 +261,13 @@ const UsersPage = ({ onNavigate }) => {
         <UserModal
           user={editingUser}
           onClose={handleModalClose}
+        />
+      )}
+
+      {viewingUser && (
+        <UserViewModal
+          user={viewingUser}
+          onClose={() => setViewingUser(null)}
         />
       )}
     </div>

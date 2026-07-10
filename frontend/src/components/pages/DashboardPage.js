@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import { API_URL } from '../../utils/constants';
+import api from '../../utils/api';
 
 const DashboardPage = ({ onNavigate }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -30,8 +29,7 @@ const DashboardPage = ({ onNavigate }) => {
   const fetchMonthEntries = async () => {
     try {
       setLoadingEntries(true);
-      const token = localStorage.getItem('token');
-      if (!token) {
+      if (!localStorage.getItem('token')) {
         setLoadingEntries(false);
         return;
       }
@@ -44,17 +42,9 @@ const DashboardPage = ({ onNavigate }) => {
 
       // Fetch all entries in parallel with error handling
       const [dailyBusinessResponse, stockCheckResponse, literStatementResponse] = await Promise.allSettled([
-        axios.get(`${API_URL}/daily-business`, {
-          headers: { Authorization: `Bearer ${token}` },
-          params: { startDate, endDate }
-        }),
-        axios.get(`${API_URL}/stock/check-records`, {
-          headers: { Authorization: `Bearer ${token}` }
-        }),
-        axios.get(`${API_URL}/liter-statements`, {
-          headers: { Authorization: `Bearer ${token}` },
-          params: { month, year }
-        })
+        api.get('/daily-business', { params: { startDate, endDate } }),
+        api.get('/stock/check-records'),
+        api.get('/liter-statements', { params: { month, year } })
       ]);
 
       // Organize entries by date
@@ -145,20 +135,13 @@ const DashboardPage = ({ onNavigate }) => {
 
   const fetchActivities = async () => {
     try {
-      const token = localStorage.getItem('token');
-      if (!token) return;
+      if (!localStorage.getItem('token')) return;
 
       // Fetch recent entries from all three modules
       const [dailyBusinessRes, stockCheckRes, literStatementRes] = await Promise.all([
-        axios.get(`${API_URL}/daily-business`, {
-          headers: { Authorization: `Bearer ${token}` }
-        }).catch(() => ({ data: { records: [] } })),
-        axios.get(`${API_URL}/stock/check-records`, {
-          headers: { Authorization: `Bearer ${token}` }
-        }).catch(() => ({ data: { records: [] } })),
-        axios.get(`${API_URL}/liter-statements`, {
-          headers: { Authorization: `Bearer ${token}` }
-        }).catch(() => ({ data: { statements: [] } }))
+        api.get('/daily-business').catch(() => ({ data: { records: [] } })),
+        api.get('/stock/check-records').catch(() => ({ data: { records: [] } })),
+        api.get('/liter-statements').catch(() => ({ data: { statements: [] } }))
       ]);
 
       const allActivities = [];

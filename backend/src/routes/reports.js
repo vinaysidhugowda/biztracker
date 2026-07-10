@@ -1,7 +1,7 @@
 const express = require('express');
 const { query, validationResult } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission, logActivity } = require('../middleware/auth');
+const { authenticate, requirePermission, logActivity, isManager } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -37,7 +37,7 @@ router.get('/daily',
       const params = [startDate, endDate];
       let paramCount = 3;
 
-      if (!req.user.roles.includes('manager') && !userId) {
+      if (!isManager(req.user) && !userId) {
         query += ` AND user_id = $${paramCount++}`;
         params.push(req.user.id);
       } else if (userId) {
@@ -96,7 +96,7 @@ router.get('/monthly',
       const params = [currentYear];
       let paramCount = 2;
 
-      if (!req.user.roles.includes('manager') && !userId) {
+      if (!isManager(req.user) && !userId) {
         query += ` AND user_id = $${paramCount++}`;
         params.push(req.user.id);
       } else if (userId) {

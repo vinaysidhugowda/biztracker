@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import { API_URL } from '../../utils/constants';
+import api from '../../utils/api';
 
 const PermissionModal = ({ role, onClose, onUpdate }) => {
   const [permissions, setPermissions] = useState({
@@ -45,7 +44,7 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get(`${API_URL}/roles/${role.id}/permissions`);
+      const response = await api.get(`/roles/${role.id}/permissions`);
       const { permissions: rolePermissions } = response.data;
       
       // Store available permissions (all permissions for each module)
@@ -142,19 +141,14 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
     }
 
     try {
-      const token = localStorage.getItem('token');
-      if (!token) {
+      if (!localStorage.getItem('token')) {
         setError('You are not authenticated. Please log in again.');
         setSaving(false);
         return;
       }
 
-      const response = await axios.put(
-        `${API_URL}/roles/${role.id}/permissions`,
-        { permissions },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      
+      await api.put(`/roles/${role.id}/permissions`, { permissions });
+
       // Wait for the update callback to complete before closing
       if (onUpdate) {
         await onUpdate();

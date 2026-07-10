@@ -263,27 +263,40 @@ router.put('/brand-preferences/:categoryId',
         }
       }
 
-      await pool.query('BEGIN');
+      const client = await pool.connect();
       try {
-        await pool.query(
+        await client.query('BEGIN');
+
+        await client.query(
           'DELETE FROM user_stock_brand_preferences WHERE user_id = $1 AND category_id = $2',
           [req.user.id, categoryId]
         );
 
-        for (let i = 0; i < brandIds.length; i += 1) {
-          await pool.query(
+        if (brandIds.length > 0) {
+          // Bulk insert instead of one round-trip per brand
+          const valuesSql = brandIds
+            .map((_, i) => `($1, $2, $${i * 2 + 3}, $${i * 2 + 4})`)
+            .join(', ');
+          const params = [req.user.id, categoryId];
+          brandIds.forEach((brandId, i) => {
+            params.push(brandId, i);
+          });
+
+          await client.query(
             `INSERT INTO user_stock_brand_preferences (user_id, category_id, brand_id, sort_order)
-             VALUES ($1, $2, $3, $4)
+             VALUES ${valuesSql}
              ON CONFLICT (user_id, brand_id)
              DO UPDATE SET category_id = EXCLUDED.category_id, sort_order = EXCLUDED.sort_order, updated_at = CURRENT_TIMESTAMP`,
-            [req.user.id, categoryId, brandIds[i], i]
+            params
           );
         }
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
       } catch (error) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         throw error;
+      } finally {
+        client.release();
       }
 
       res.json({
@@ -483,25 +496,28 @@ router.post('/check',
         newCount = Math.max(0, brand.current_count - count);
       }
 
-      // Start transaction
-      await pool.query('BEGIN');
+      // Start transaction on a single dedicated connection so the count
+      // update and the entry insert either both commit or both roll back
+      const client = await pool.connect();
 
       try {
+        await client.query('BEGIN');
+
         // Update brand count
-        await pool.query(
+        await client.query(
           'UPDATE brands SET current_count = $1 WHERE id = $2',
           [newCount, brandId]
         );
 
         // Create stock entry
-        const entryResult = await pool.query(
+        const entryResult = await client.query(
           `INSERT INTO stock_entries (brand_id, user_id, count, entry_date, type, notes)
            VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING *`,
           [brandId, req.user.id, count, entryDate || new Date().toISOString().split('T')[0], type, notes || null]
         );
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
 
         res.status(201).json({
           entry: entryResult.rows[0],
@@ -509,8 +525,10 @@ router.post('/check',
           message: 'Stock entry created successfully'
         });
       } catch (error) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         throw error;
+      } finally {
+        client.release();
       }
     } catch (error) {
       next(error);
@@ -575,7 +593,7 @@ router.get('/entries',
         params.push(type);
       }
 
-      query += ' ORDER BY se.entry_date DESC, se.created_at DESC';
+      query += ' ORDER BY se.entry_date DESC, se.created_at DESC LIMIT 2000';
 
       const result = await pool.query(query, params);
       res.json({ entries: result.rows });
@@ -831,13 +849,15 @@ router.post('/add-brands-to-register',
       const addedBrands = [];
       const errorsList = [];
 
-      await pool.query('BEGIN');
+      const client = await pool.connect();
 
       try {
+        await client.query('BEGIN');
+
         for (const item of selectedBrands) {
           const { categoryName, brandId } = item;
           const tableName = getCategoryTableName(categoryName);
-          
+
           if (!tableName) {
             errorsList.push({ categoryName, brandId, error: 'Invalid category' });
             continue;
@@ -846,7 +866,7 @@ router.post('/add-brands-to-register',
           // Check if brand exists in category table
           let brandResult;
           try {
-            brandResult = await pool.query(
+            brandResult = await client.query(
               `SELECT name FROM ${tableName} WHERE id = $1`,
               [brandId]
             );
@@ -866,7 +886,7 @@ router.post('/add-brands-to-register',
           const brandName = brandResult.rows[0].name;
 
           // Find or create category in stock_categories
-          let categoryResult = await pool.query(
+          let categoryResult = await client.query(
             'SELECT id FROM stock_categories WHERE name = $1',
             [categoryName]
           );
@@ -874,7 +894,7 @@ router.post('/add-brands-to-register',
           let categoryId;
           if (categoryResult.rows.length === 0) {
             // Create category if it doesn't exist
-            const newCategory = await pool.query(
+            const newCategory = await client.query(
               'INSERT INTO stock_categories (name) VALUES ($1) RETURNING id',
               [categoryName]
             );
@@ -884,14 +904,14 @@ router.post('/add-brands-to-register',
           }
 
           // Check if brand already exists in stock register (brands table)
-          const existingBrand = await pool.query(
+          const existingBrand = await client.query(
             'SELECT id FROM brands WHERE category_id = $1 AND name = $2',
             [categoryId, brandName]
           );
 
           if (existingBrand.rows.length === 0) {
             // Add brand to stock register
-            const result = await pool.query(
+            const result = await client.query(
               'INSERT INTO brands (category_id, name, current_count) VALUES ($1, $2, $3) RETURNING *',
               [categoryId, brandName, 0]
             );
@@ -901,7 +921,7 @@ router.post('/add-brands-to-register',
           }
         }
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
 
         res.status(201).json({
           message: `${addedBrands.length} brand(s) added to stock register`,
@@ -909,8 +929,10 @@ router.post('/add-brands-to-register',
           errors: errorsList.length > 0 ? errorsList : undefined
         });
       } catch (error) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK');
         throw error;
+      } finally {
+        client.release();
       }
     } catch (error) {
       next(error);
@@ -944,7 +966,7 @@ router.get('/check-records',
         params.push(req.user.id);
       }
       
-      query += ` ORDER BY check_date DESC, created_at DESC`;
+      query += ` ORDER BY check_date DESC, created_at DESC LIMIT 2000`;
       
       const result = await pool.query(query, params);
       res.json({ records: result.rows });
