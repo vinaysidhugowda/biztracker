@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import Button from '../components/common/Button';
 
 const LoginPage = () => {
   const [phone, setPhone] = useState('');
@@ -134,8 +135,10 @@ const LoginPage = () => {
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="relative group">
-              <i className="fas fa-phone absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary text-lg sm:text-xl z-10"></i>
+              <label htmlFor="login-phone" className="sr-only">Phone Number</label>
+              <i className="fas fa-phone absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary/80 text-base sm:text-lg z-10 animate-pulse-slow" aria-hidden="true"></i>
               <input
+                id="login-phone"
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -143,66 +146,61 @@ const LoginPage = () => {
                 required
                 maxLength="10"
                 inputMode="numeric"
-                className="w-full pl-12 sm:pl-14 pr-4 sm:pr-5 py-3 sm:py-4 bg-gray-50 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all duration-300 hover:border-gray-300 text-sm sm:text-base"
-                aria-label="Phone number"
+                autoComplete="tel"
+                className="w-full pl-12 sm:pl-14 pr-4 sm:pr-5 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary hover:border-slate-300 transition-all duration-200 text-sm sm:text-base text-slate-800 shadow-sm"
               />
             </div>
 
             <div className="relative group">
-              <i className="fas fa-user-tag absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary text-lg sm:text-xl z-10"></i>
+              <label htmlFor="login-role" className="sr-only">Select Role</label>
+              <i className="fas fa-user-tag absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary/80 text-base sm:text-lg z-10" aria-hidden="true"></i>
               <select
+                id="login-role"
                 value={selectedRole}
                 onChange={(e) => setSelectedRole(e.target.value)}
                 required
-                className="w-full pl-12 sm:pl-14 pr-8 sm:pr-10 py-3 sm:py-4 bg-gray-50 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all duration-300 hover:border-gray-300 appearance-none cursor-pointer text-sm sm:text-base"
-                aria-label="Select role"
+                className="w-full pl-12 sm:pl-14 pr-8 sm:pr-10 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary hover:border-slate-300 transition-all duration-200 appearance-none cursor-pointer text-sm sm:text-base text-slate-800 shadow-sm"
               >
                 <option value="">Select Role *</option>
                 {availableRoles.map((role) => (
                   <option key={role} value={role}>{role}</option>
                 ))}
               </select>
-              <i className="fas fa-chevron-down absolute right-4 sm:right-5 top-1/2 transform -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+              <i className="fas fa-chevron-down absolute right-4 sm:right-5 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none text-xs" aria-hidden="true"></i>
             </div>
 
             <div className="relative group">
-              <i className="fas fa-lock absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary text-lg sm:text-xl z-10"></i>
+              <label htmlFor="login-password" className="sr-only">Password</label>
+              <i className="fas fa-lock absolute left-4 sm:left-5 top-1/2 transform -translate-y-1/2 text-primary/80 text-base sm:text-lg z-10" aria-hidden="true"></i>
               <input
+                id="login-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"
                 required
-                className="w-full pl-12 sm:pl-14 pr-4 sm:pr-5 py-3 sm:py-4 bg-gray-50 border-2 border-gray-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all duration-300 hover:border-gray-300 text-sm sm:text-base"
-                aria-label="Password"
+                autoComplete="current-password"
+                className="w-full pl-12 sm:pl-14 pr-4 sm:pr-5 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary hover:border-slate-300 transition-all duration-200 text-sm sm:text-base text-slate-800 shadow-sm"
               />
             </div>
 
-            <button
+            <Button
               type="submit"
-              disabled={loading}
-              className="w-full py-3 sm:py-4 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-xl font-bold text-base sm:text-lg shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 btn-hover-lift relative overflow-hidden group"
+              loading={loading}
+              fullWidth
+              size="lg"
               aria-label="Sign in"
             >
-              <span className="relative z-10 flex items-center justify-center gap-2">
-                {loading ? (
-                  <>
-                    <i className="fas fa-spinner fa-spin"></i>
-                    <span>Signing In...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Sign In</span>
-                    <i className="fas fa-arrow-right group-hover:translate-x-1 transition-transform"></i>
-                  </>
-                )}
-              </span>
-              <div className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-primary opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            </button>
+              {loading ? 'Signing In...' : (
+                <>
+                  Sign In <i className="fas fa-arrow-right" aria-hidden="true"></i>
+                </>
+              )}
+            </Button>
 
             {error && (
-              <div className="text-center bg-red-50 border-2 border-red-200 text-red-600 font-medium text-sm py-3 px-4 rounded-xl animate-shake">
-                <i className="fas fa-exclamation-circle mr-2"></i>
+              <div className="text-center bg-red-50 border-2 border-red-200 text-red-600 font-medium text-sm py-3 px-4 rounded-xl animate-shake" role="alert">
+                <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
                 {error}
               </div>
             )}

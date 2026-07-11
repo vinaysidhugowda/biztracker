@@ -4,10 +4,19 @@ import UserModal from '../modals/UserModal';
 import UserViewModal from '../modals/UserViewModal';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../context/ConfirmContext';
+import PageHeader from '../common/PageHeader';
+import Card from '../common/Card';
+import Button from '../common/Button';
+import Badge from '../common/Badge';
+import EmptyState from '../common/EmptyState';
+import { LoadingState } from '../common/Spinner';
+import { Table, THead, Th, Tr, Td } from '../common/Table';
 
 const UsersPage = ({ onNavigate }) => {
   const { isAdmin, backendOnline } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -34,7 +43,7 @@ const UsersPage = ({ onNavigate }) => {
       console.error('Error fetching users:', error);
       const errorMessage = error.response?.data?.error || error.message || 'Failed to load users';
       setError(errorMessage);
-      
+
       // If unauthorized, user might have lost admin access
       if (error.response?.status === 401 || error.response?.status === 403) {
         setError('You do not have permission to view users');
@@ -89,14 +98,20 @@ const UsersPage = ({ onNavigate }) => {
       return;
     }
 
-    if (window.confirm('Are you sure you want to delete this user?')) {
-      try {
-        await api.delete(`/users/${userId}`);
-        toast.success('User deleted successfully');
-        fetchUsers();
-      } catch (error) {
-        toast.error(error.response?.data?.error || error.message || 'Failed to delete user');
-      }
+    const confirmed = await confirm({
+      title: 'Delete this user?',
+      message: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
+
+    try {
+      await api.delete(`/users/${userId}`);
+      toast.success('User deleted successfully');
+      fetchUsers();
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || 'Failed to delete user');
     }
   };
 
@@ -109,10 +124,7 @@ const UsersPage = ({ onNavigate }) => {
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto px-2 sm:px-3">
-        <div className="text-center py-12">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mx-auto"></div>
-          <p className="mt-4 text-gray-600">Loading users...</p>
-        </div>
+        <LoadingState label="Loading users..." />
       </div>
     );
   }
@@ -120,10 +132,10 @@ const UsersPage = ({ onNavigate }) => {
   if (!isAdmin) {
     return (
       <div className="max-w-7xl mx-auto px-2 sm:px-3">
-        <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
-          <i className="fas fa-exclamation-triangle text-red-500 text-3xl mb-3"></i>
+        <Card className="!border-red-200 bg-red-50 text-center">
+          <i className="fas fa-exclamation-triangle text-red-500 text-3xl mb-3" aria-hidden="true"></i>
           <p className="text-red-700 font-semibold">You do not have permission to view users</p>
-        </div>
+        </Card>
       </div>
     );
   }
@@ -131,131 +143,127 @@ const UsersPage = ({ onNavigate }) => {
   if (error && !backendOnline) {
     return (
       <div className="max-w-7xl mx-auto px-2 sm:px-3">
-        <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-6 text-center">
-          <i className="fas fa-exclamation-triangle text-yellow-500 text-3xl mb-3"></i>
-          <p className="text-yellow-700 font-semibold mb-4">{error}</p>
-          <button
-            onClick={fetchUsers}
-            className="px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors"
-          >
-            Retry
-          </button>
-        </div>
+        <Card className="!border-amber-200 bg-amber-50 text-center">
+          <i className="fas fa-exclamation-triangle text-amber-500 text-3xl mb-3" aria-hidden="true"></i>
+          <p className="text-amber-700 font-semibold mb-4">{error}</p>
+          <Button onClick={fetchUsers}>Retry</Button>
+        </Card>
       </div>
     );
   }
 
+  const isAdminRole = (roles) => Array.isArray(roles) && roles.some(role => role.toLowerCase() === 'admin');
+
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 md:mb-8">
-        <div>
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold gradient-text mb-2 flex items-center gap-2 sm:gap-3">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
-              <i className="fas fa-users text-white text-lg sm:text-xl"></i>
-            </div>
-            User Management
-          </h1>
-          <p className="text-gray-600 ml-0 sm:ml-12 md:ml-16 text-sm sm:text-base">Manage system users and their access permissions</p>
-        </div>
-        <button
-          onClick={handleCreate}
-          className="px-6 py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center gap-2 btn-hover-lift"
-        >
-          <i className="fas fa-plus"></i> Create User
-        </button>
-      </div>
+      <PageHeader
+        icon="fa-users"
+        title="User Management"
+        subtitle="Manage system users and their access permissions"
+        actions={<Button icon="fa-plus" onClick={handleCreate}>Create User</Button>}
+      />
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-4">
-          <p className="text-red-700">{error}</p>
-          <button
-            onClick={fetchUsers}
-            className="mt-2 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors text-sm"
-          >
-            Retry
-          </button>
-        </div>
+        <Card className="!border-red-200 bg-red-50 mb-4" padding="sm">
+          <p className="text-red-700 text-sm">{error}</p>
+          <Button variant="danger" size="sm" className="mt-3" onClick={fetchUsers}>Retry</Button>
+        </Card>
       )}
 
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gradient-to-r from-primary/10 via-accent/10 to-indigo-50">
-              <tr>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Name</th>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Phone Number</th>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm hidden sm:table-cell">Shop Name</th>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm hidden md:table-cell">Shop Code</th>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Roles</th>
-                <th className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-left font-bold text-gray-700 text-xs sm:text-sm">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="px-6 py-12 text-center text-gray-500">
-                    <i className="fas fa-users text-4xl mb-3 text-gray-300"></i>
-                    <p className="text-lg font-semibold">No users found</p>
-                    <p className="text-sm mt-1">Create your first user to get started</p>
-                  </td>
-                </tr>
-              ) : (
-                users.map((user, index) => (
-                <tr key={user.id} className={`border-b border-gray-100 hover:bg-gradient-to-r hover:from-primary/5 hover:to-accent/5 transition-all duration-300 ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 font-semibold text-gray-800 text-sm sm:text-base">{user.name}</td>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 flex items-center gap-2 text-sm sm:text-base">
-                    <i className="fas fa-phone text-primary text-xs sm:text-sm"></i>
-                    {user.phone}
-                  </td>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 text-sm sm:text-base hidden sm:table-cell">{user.shop_name || <span className="text-gray-400 italic">-</span>}</td>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4 text-gray-600 text-sm sm:text-base hidden md:table-cell">{user.shop_code || <span className="text-gray-400 italic">-</span>}</td>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4">
-                    <div className="flex gap-1 sm:gap-2 flex-wrap">
-                      {Array.isArray(user.roles) ? (
-                        user.roles.map((role, idx) => (
-                          <span key={idx} className="px-2 sm:px-3 py-1 bg-gradient-to-r from-primary/20 to-accent/20 text-primary rounded-lg text-xs font-bold border border-primary/30">
-                            {role}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-gray-400 italic text-xs sm:text-sm">-</span>
-                      )}
+      <Card padding="none" className="overflow-hidden">
+        {users.length === 0 ? (
+          <EmptyState icon="fa-users" title="No users found" description="Create your first user to get started" />
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden md:block">
+              <Table>
+                <THead>
+                  <tr>
+                    <Th>Name</Th>
+                    <Th>Phone Number</Th>
+                    <Th>Shop Name</Th>
+                    <Th>Shop Code</Th>
+                    <Th>Roles</Th>
+                    <Th>Actions</Th>
+                  </tr>
+                </THead>
+                <tbody>
+                  {users.map((user) => (
+                    <Tr key={user.id}>
+                      <Td className="font-semibold text-gray-800">{user.name}</Td>
+                      <Td>
+                        <span className="flex items-center gap-2">
+                          <i className="fas fa-phone text-primary text-xs" aria-hidden="true"></i>
+                          {user.phone}
+                        </span>
+                      </Td>
+                      <Td>{user.shop_name || <span className="text-gray-400 italic">-</span>}</Td>
+                      <Td>{user.shop_code || <span className="text-gray-400 italic">-</span>}</Td>
+                      <Td>
+                        <div className="flex gap-1.5 flex-wrap">
+                          {Array.isArray(user.roles) && user.roles.length > 0 ? (
+                            user.roles.map((role, idx) => <Badge key={idx} color="primary">{role}</Badge>)
+                          ) : (
+                            <span className="text-gray-400 italic">-</span>
+                          )}
+                        </div>
+                      </Td>
+                      <Td>
+                        <div className="flex gap-2 flex-wrap">
+                          <Button size="sm" variant="secondary" icon="fa-eye" onClick={() => handleView(user)} aria-label={`View ${user.name}`}>View</Button>
+                          <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} aria-label={`Edit ${user.name}`}>Edit</Button>
+                          {!isAdminRole(user.roles) && (
+                            <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} aria-label={`Delete ${user.name}`}>Delete</Button>
+                          )}
+                        </div>
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="md:hidden divide-y divide-gray-100">
+              {users.map((user) => (
+                <div key={user.id} className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-gray-800">{user.name}</p>
+                      <p className="text-sm text-gray-500 flex items-center gap-1.5 mt-0.5">
+                        <i className="fas fa-phone text-primary text-xs" aria-hidden="true"></i>{user.phone}
+                      </p>
                     </div>
-                  </td>
-                  <td className="px-3 sm:px-4 md:px-6 py-3 sm:py-4">
-                    <div className="flex gap-1 sm:gap-2 flex-wrap">
-                      <button
-                        onClick={() => handleView(user)}
-                        className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-all duration-300 text-xs sm:text-sm font-semibold flex items-center gap-1 sm:gap-2"
-                        aria-label="View user"
-                      >
-                        <i className="fas fa-eye"></i> <span className="hidden sm:inline">View</span>
-                      </button>
-                      <button
-                        onClick={() => handleEdit(user)}
-                        className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg hover:shadow-lg transition-all duration-300 text-xs sm:text-sm font-semibold btn-hover-lift flex items-center gap-1 sm:gap-2"
-                        aria-label="Edit user"
-                      >
-                        <i className="fas fa-edit"></i> <span className="hidden sm:inline">Edit</span>
-                      </button>
-                      {!(Array.isArray(user.roles) && user.roles.some(role => role.toLowerCase() === 'admin')) && (
-                        <button
-                          onClick={() => handleDelete(user.id, user.roles)}
-                          className="px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-red-500 to-pink-500 text-white rounded-lg hover:shadow-lg transition-all duration-300 text-xs sm:text-sm font-semibold btn-hover-lift flex items-center gap-1 sm:gap-2"
-                          aria-label="Delete user"
-                        >
-                          <i className="fas fa-trash"></i> <span className="hidden sm:inline">Delete</span>
-                        </button>
-                      )}
+                    <div className="flex gap-1.5 flex-wrap justify-end">
+                      {Array.isArray(user.roles) && user.roles.map((role, idx) => <Badge key={idx} color="primary">{role}</Badge>)}
                     </div>
-                  </td>
-                </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  </div>
+                  {(user.shop_name || user.shop_code) && (
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <div className="bg-gray-50 rounded-lg p-2">
+                        <div className="text-xs text-gray-400">Shop Name</div>
+                        <div className="font-medium text-gray-700">{user.shop_name || '-'}</div>
+                      </div>
+                      <div className="bg-gray-50 rounded-lg p-2">
+                        <div className="text-xs text-gray-400">Shop Code</div>
+                        <div className="font-medium text-gray-700">{user.shop_code || '-'}</div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex gap-2 flex-wrap pt-1">
+                    <Button size="sm" variant="secondary" icon="fa-eye" onClick={() => handleView(user)} className="flex-1">View</Button>
+                    <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} className="flex-1">Edit</Button>
+                    {!isAdminRole(user.roles) && (
+                      <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} className="flex-1">Delete</Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
 
       {modalOpen && (
         <UserModal
@@ -275,4 +283,3 @@ const UsersPage = ({ onNavigate }) => {
 };
 
 export default UsersPage;
-

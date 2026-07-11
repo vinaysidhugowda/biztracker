@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import PermissionModal from '../modals/PermissionModal';
+import PageHeader from '../common/PageHeader';
+import Card from '../common/Card';
+import Button from '../common/Button';
+import Badge from '../common/Badge';
+import { LoadingState } from '../common/Spinner';
 
 const RolesPage = () => {
   const { isAdmin } = useAuth();
@@ -86,43 +91,36 @@ const RolesPage = () => {
 
   if (!isAdmin) {
     return (
-      <div className="max-w-7xl mx-auto">
-        <div className="bg-red-50 border-2 border-red-200 text-red-600 font-medium text-sm py-4 px-6 rounded-xl">
-          <i className="fas fa-exclamation-circle mr-2"></i>
-          Access denied. Admin privileges required.
-        </div>
+      <div className="max-w-7xl mx-auto px-2 sm:px-3">
+        <Card className="!border-red-200 bg-red-50" padding="sm">
+          <p className="text-red-600 font-medium text-sm">
+            <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
+            Access denied. Admin privileges required.
+          </p>
+        </Card>
       </div>
     );
   }
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 md:mb-8">
-        <div>
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold gradient-text mb-2 flex items-center gap-2 sm:gap-3">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
-              <i className="fas fa-user-tag text-white text-lg sm:text-xl"></i>
-            </div>
-            Role Management
-          </h1>
-          <p className="text-gray-600 ml-0 sm:ml-12 md:ml-16 text-sm sm:text-base">Configure access permissions for different roles</p>
-        </div>
-      </div>
+      <PageHeader
+        icon="fa-user-tag"
+        title="Role Management"
+        subtitle="Configure access permissions for different roles"
+      />
 
       {error && (
-        <div className="mb-6 bg-red-50 border-2 border-red-200 text-red-600 font-medium text-sm py-3 px-4 rounded-xl">
-          <i className="fas fa-exclamation-circle mr-2"></i>
-          {error}
-        </div>
+        <Card className="!border-red-200 bg-red-50 mb-6" padding="sm">
+          <p className="text-red-600 font-medium text-sm" role="alert">
+            <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
+            {error}
+          </p>
+        </Card>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <i className="fas fa-spinner fa-spin text-4xl text-primary mb-4"></i>
-            <p className="text-gray-600">Loading roles...</p>
-          </div>
-        </div>
+        <LoadingState label="Loading roles..." />
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
@@ -135,24 +133,21 @@ const RolesPage = () => {
               };
 
               return (
-                <div key={role.id} className="bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-gray-100 p-4 sm:p-6 card-hover">
+                <Card key={role.id} hover>
                   <div className="flex items-center justify-between mb-6">
                     <div className="flex items-center gap-3">
                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center shadow-lg ${
-                        role.name === 'Manager' 
-                          ? 'bg-gradient-to-br from-primary to-primary-dark' 
+                        role.name === 'Manager'
+                          ? 'bg-gradient-to-br from-primary to-primary-dark'
                           : 'bg-gradient-to-br from-gray-500 to-gray-600'
                       }`}>
-                        <i className="fas fa-user-shield text-white text-xl"></i>
+                        <i className="fas fa-user-shield text-white text-xl" aria-hidden="true"></i>
                       </div>
                       <h3 className="text-2xl font-bold text-gray-800">{role.name}</h3>
                     </div>
-                    <button
-                      onClick={() => handleEditClick(role)}
-                      className="px-4 py-2 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg hover:shadow-lg transition-all duration-300 text-sm font-semibold btn-hover-lift"
-                    >
-                      <i className="fas fa-edit mr-2"></i>Edit
-                    </button>
+                    <Button size="sm" icon="fa-edit" onClick={() => handleEditClick(role)} aria-label={`Edit ${role.name} permissions`}>
+                      Edit
+                    </Button>
                   </div>
 
                   <div className="space-y-4">
@@ -164,39 +159,34 @@ const RolesPage = () => {
                         stockCheck: 'fas fa-boxes text-green-500',
                         literStatement: 'fas fa-file-alt text-yellow-500'
                       };
-                      const colorMap = {
-                        dailyBusiness: 'from-primary/20 to-accent/20 text-primary border-primary/30',
-                        stockCheck: 'from-green-500/20 to-emerald-500/20 text-green-700 border-green-500/30',
-                        literStatement: 'from-yellow-500/20 to-orange-500/20 text-yellow-700 border-yellow-500/30'
+                      const badgeColor = {
+                        dailyBusiness: 'primary',
+                        stockCheck: 'success',
+                        literStatement: 'warning'
                       };
 
                       return (
                         <div key={moduleKey}>
                           <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
-                            <i className={iconMap[moduleKey]}></i>
+                            <i className={iconMap[moduleKey]} aria-hidden="true"></i>
                             {moduleName}
                           </h4>
                           <div className="flex gap-2 flex-wrap">
                             {permissions.length > 0 ? (
                               permissions.map((perm) => (
-                                <span
-                                  key={perm}
-                                  className={`px-3 py-1.5 bg-gradient-to-r ${colorMap[moduleKey]} rounded-lg text-xs font-bold border`}
-                                >
+                                <Badge key={perm} color={badgeColor[moduleKey]}>
                                   {getPermissionDisplayName(perm)}
-                                </span>
+                                </Badge>
                               ))
                             ) : (
-                              <span className="px-3 py-1.5 bg-gray-100 text-gray-500 rounded-lg text-xs font-bold">
-                                No permissions
-                              </span>
+                              <Badge color="gray">No permissions</Badge>
                             )}
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>

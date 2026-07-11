@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import api from '../utils/api';
 import { useToast } from '../context/ToastContext';
+import Button from './common/Button';
+import { LoadingState } from './common/Spinner';
+import EmptyState from './common/EmptyState';
 
 const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds = [] }) => {
   const toast = useToast();
@@ -12,16 +15,27 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
   const [mlFilter, setMlFilter] = useState('');
 
   useEffect(() => {
+    if (!isOpen) return;
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  useEffect(() => {
     if (isOpen && categoryId) {
       fetchBrands();
       setSelectedBrands([]);
       setSearchTerm('');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, categoryId]);
 
   const fetchBrands = async () => {
     if (!categoryId) return;
-    
+
     setLoading(true);
     try {
       const excludeIdsParam = excludeBrandIds.length > 0 ? excludeBrandIds.join(',') : '';
@@ -77,138 +91,56 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
     const matchesMl = !mlFilter || (brand.size && brand.size.toLowerCase().includes(mlFilter.toLowerCase()));
     return matchesSearch && matchesMl;
   });
-  
+
   // Get unique ML values from brands for filter dropdown
   const uniqueMlValues = [...new Set(brands.map(b => b.size).filter(Boolean))].sort();
 
   if (!isOpen) return null;
 
   return (
-    <div 
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(0, 0, 0, 0.5)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 50,
-        padding: '16px'
-      }}
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-brand-modal-title"
     >
-      <div 
-        style={{
-          background: '#ffffff',
-          borderRadius: '12px',
-          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)',
-          maxWidth: '800px',
-          width: '100%',
-          maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column'
-        }}
+      <div
+        className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col slide-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{
-          padding: '16px',
-          borderBottom: '1px solid #e5e7eb'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '12px'
-          }}>
-            <h2 
-              id="add-brand-modal-title"
-              style={{
-                margin: 0,
-                fontSize: '18px',
-                fontWeight: 700,
-                color: '#222'
-              }}
-            >
+        <div className="p-4 border-b border-gray-200">
+          <div className="flex justify-between items-center mb-3">
+            <h2 id="add-brand-modal-title" className="text-lg font-bold text-gray-800">
               Add Brands to Stock Check
             </h2>
             <button
               onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                fontSize: '24px',
-                fontWeight: 700,
-                color: '#6b7280',
-                cursor: 'pointer',
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '50%',
-                transition: 'all 0.2s'
-              }}
-              onMouseEnter={(e) => {
-                e.target.style.background = '#f3f4f6';
-                e.target.style.color = '#374151';
-              }}
-              onMouseLeave={(e) => {
-                e.target.style.background = 'transparent';
-                e.target.style.color = '#6b7280';
-              }}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all text-xl font-bold"
+              aria-label="Close"
             >
-              ×
+              &times;
             </button>
           </div>
-          
+
           {/* Search and Filters */}
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+          <div className="flex gap-2 mb-3 flex-wrap">
+            <label htmlFor="add-brand-search" className="sr-only">Search brands</label>
             <input
+              id="add-brand-search"
               type="text"
               placeholder="Search brands..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              style={{
-                flex: 1,
-                minWidth: '150px',
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                outline: 'none',
-                fontSize: '13px',
-                boxSizing: 'border-box',
-                minHeight: '40px'
-              }}
-              onFocus={(e) => {
-                e.target.style.borderColor = '#4361ee';
-                e.target.style.boxShadow = '0 0 0 3px rgba(67, 97, 238, 0.1)';
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d1d5db';
-                e.target.style.boxShadow = 'none';
-              }}
+              className="flex-1 min-w-[150px] px-3.5 py-2.5 rounded-lg border-2 border-gray-200 outline-none text-sm min-h-[40px] focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all"
             />
+            <label htmlFor="add-brand-ml-filter" className="sr-only">Filter by size</label>
             <select
+              id="add-brand-ml-filter"
               value={mlFilter}
               onChange={(e) => setMlFilter(e.target.value)}
-              style={{
-                padding: '10px 14px',
-                borderRadius: '8px',
-                border: '1px solid #d1d5db',
-                outline: 'none',
-                fontSize: '13px',
-                minWidth: '120px',
-                backgroundColor: '#ffffff',
-                cursor: 'pointer',
-                minHeight: '40px'
-              }}
+              className="px-3.5 py-2.5 rounded-lg border-2 border-gray-200 outline-none text-sm min-w-[120px] bg-white cursor-pointer min-h-[40px] focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all"
             >
               <option value="">All ML/LTR</option>
               {uniqueMlValues.map(ml => (
@@ -216,123 +148,69 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
               ))}
             </select>
           </div>
-          
-          <p style={{
-            margin: '0',
-            fontSize: '13px',
-            color: '#6b7280'
-          }}>
+
+          <p className="text-xs text-gray-500">
             {selectedBrands.length} brand(s) selected
             {excludeBrandIds.length > 0 && (
-              <span style={{ marginLeft: '8px', color: '#f59e0b', fontSize: '11px' }}>
-                <i className="fas fa-info-circle"></i> {excludeBrandIds.length} brand(s) already added
+              <span className="ml-2 text-amber-600">
+                <i className="fas fa-info-circle" aria-hidden="true"></i> {excludeBrandIds.length} brand(s) already added
               </span>
             )}
           </p>
         </div>
 
         {/* Content */}
-        <div style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '16px',
-          WebkitOverflowScrolling: 'touch'
-        }}>
+        <div className="flex-1 overflow-y-auto p-4">
           {loading ? (
-            <div style={{
-              textAlign: 'center',
-              padding: '48px',
-              color: '#6b7280'
-            }}>
-              Loading brands...
-            </div>
+            <LoadingState label="Loading brands..." />
           ) : filteredBrands.length === 0 ? (
-            <div style={{
-              textAlign: 'center',
-              padding: '48px',
-              color: '#6b7280'
-            }}>
-              {searchTerm ? 'No brands match your search.' : 'No brands available for this category.'}
-            </div>
+            <EmptyState
+              icon="fa-wine-bottle"
+              title={searchTerm ? 'No brands match your search' : 'No brands available for this category'}
+            />
           ) : (
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-              gap: '10px'
-            }}>
+            <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
               {filteredBrands.map((brand) => {
                 const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
                 const isExcluded = excludeBrandIds.includes(brand.id);
-                
+                const selected = isBrandSelected(brand.id);
+
                 return (
-                <label
-                  key={brand.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: isBrandSelected(brand.id) ? '2px solid #4361ee' : isExcluded ? '2px solid #f59e0b' : '2px solid #e5e7eb',
-                    background: isBrandSelected(brand.id) ? '#eff6ff' : isExcluded ? '#fef3c7' : isHighlighted ? '#fef3c7' : '#ffffff',
-                    cursor: isExcluded ? 'not-allowed' : 'pointer',
-                    transition: 'all 0.2s',
-                    opacity: isExcluded ? 0.6 : 1
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isBrandSelected(brand.id) && !isExcluded) {
-                      e.currentTarget.style.borderColor = '#9ca3af';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isBrandSelected(brand.id) && !isExcluded) {
-                      e.currentTarget.style.borderColor = '#e5e7eb';
-                    }
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isBrandSelected(brand.id)}
-                    onChange={() => !isExcluded && toggleBrandSelection(brand)}
-                    disabled={isExcluded}
-                    style={{
-                      marginRight: '12px',
-                      width: '16px',
-                      height: '16px',
-                      cursor: isExcluded ? 'not-allowed' : 'pointer'
-                    }}
-                  />
-                  <div style={{ flex: 1 }}>
-                    <span style={{
-                      fontSize: '14px',
-                      fontWeight: 500,
-                      color: '#222',
-                      display: 'block'
-                    }}>
-                      {brand.name}
-                    </span>
-                    {brand.size && (
-                      <span style={{
-                        fontSize: '12px',
-                        color: '#6b7280',
-                        display: 'block',
-                        marginTop: '2px'
-                      }}>
-                        {brand.size}
+                  <label
+                    key={brand.id}
+                    className={`flex items-center p-3 rounded-lg border-2 transition-all ${
+                      isExcluded ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                    } ${
+                      selected
+                        ? 'border-primary bg-primary/5'
+                        : isExcluded || isHighlighted
+                          ? 'border-amber-400 bg-amber-50'
+                          : 'border-gray-200 bg-white hover:border-gray-400'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => !isExcluded && toggleBrandSelection(brand)}
+                      disabled={isExcluded}
+                      className="mr-3 w-4 h-4 accent-primary shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-sm font-medium text-gray-800 block truncate">
+                        {brand.name}
                       </span>
-                    )}
-                    {isExcluded && (
-                      <span style={{
-                        fontSize: '11px',
-                        color: '#f59e0b',
-                        display: 'block',
-                        marginTop: '4px',
-                        fontWeight: 600
-                      }}>
-                        <i className="fas fa-exclamation-triangle"></i> Already added
-                      </span>
-                    )}
-                  </div>
-                </label>
+                      {brand.size && (
+                        <span className="text-xs text-gray-500 block mt-0.5">
+                          {brand.size}
+                        </span>
+                      )}
+                      {isExcluded && (
+                        <span className="text-[11px] text-amber-600 font-semibold block mt-1">
+                          <i className="fas fa-exclamation-triangle" aria-hidden="true"></i> Already added
+                        </span>
+                      )}
+                    </div>
+                  </label>
                 );
               })}
             </div>
@@ -340,68 +218,11 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
         </div>
 
         {/* Footer */}
-        <div style={{
-          padding: '16px',
-          borderTop: '1px solid #e5e7eb',
-          display: 'flex',
-          justifyContent: 'flex-end',
-          gap: '10px',
-          flexWrap: 'wrap'
-        }}>
-          <button
-            onClick={onClose}
-            style={{
-              padding: '12px 20px',
-              border: '1px solid #d1d5db',
-              borderRadius: '8px',
-              background: '#ffffff',
-              color: '#374151',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-              minHeight: '44px',
-              minWidth: '100px'
-            }}
-            onMouseEnter={(e) => {
-              e.target.style.background = '#f9fafb';
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.background = '#ffffff';
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={submitting || selectedBrands.length === 0}
-            style={{
-              padding: '12px 20px',
-              border: 'none',
-              borderRadius: '8px',
-              background: selectedBrands.length === 0 ? '#d1d5db' : 'linear-gradient(90deg, #4361ee, #3f37c9)',
-              color: '#ffffff',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: selectedBrands.length === 0 ? 'not-allowed' : 'pointer',
-              transition: 'all 0.2s',
-              opacity: submitting ? 0.6 : 1,
-              minHeight: '44px',
-              minWidth: '100px'
-            }}
-            onMouseEnter={(e) => {
-              if (selectedBrands.length > 0 && !submitting) {
-                e.target.style.transform = 'translateY(-1px)';
-                e.target.style.boxShadow = '0 4px 6px rgba(0, 0, 0, 0.1)';
-              }
-            }}
-            onMouseLeave={(e) => {
-              e.target.style.transform = 'translateY(0)';
-              e.target.style.boxShadow = 'none';
-            }}
-          >
+        <div className="p-4 border-t border-gray-200 flex justify-end gap-2.5 flex-wrap">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={handleSubmit} loading={submitting} disabled={selectedBrands.length === 0}>
             {submitting ? 'Adding...' : `Add ${selectedBrands.length} Brand(s)`}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

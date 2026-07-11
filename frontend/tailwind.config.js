@@ -19,7 +19,6 @@ module.exports = {
         danger: '#f87171',
         light: '#f8fafc',
         dark: '#1e293b',
-        gray: '#94a3b8',
         'light-gray': '#e2e8f0'
       },
       fontFamily: {

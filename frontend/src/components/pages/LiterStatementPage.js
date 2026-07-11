@@ -2,7 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../context/ConfirmContext';
 import Pagination from '../common/Pagination';
+import Card from '../common/Card';
+import Button from '../common/Button';
+import PageHeader from '../common/PageHeader';
+import EmptyState from '../common/EmptyState';
+import { LoadingState } from '../common/Spinner';
+import { Table, THead, Th, Tr, Td } from '../common/Table';
 // Import html2pdf dynamically to avoid SSR issues
 let html2pdf;
 if (typeof window !== 'undefined') {
@@ -12,6 +19,7 @@ if (typeof window !== 'undefined') {
 const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
   const { user, hasPermission } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const [view, setView] = useState('list'); // 'list' or 'register'
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -380,9 +388,13 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   };
 
   const deleteStatement = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this statement?')) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: 'Delete this statement?',
+      message: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
 
     try {
       await api.delete(`/liter-statements/${id}`);
@@ -562,72 +574,65 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   if (view === 'list') {
     return (
-      <div className="p-2 sm:p-3 md:p-4 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-        <div className="max-w-7xl mx-auto">
-          <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-            <div className="bg-gradient-to-r from-primary to-primary-dark text-white p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <h2 className="text-lg sm:text-xl font-bold flex items-center">
-                <i className="fas fa-file-alt mr-2"></i> My Liter Statement Reports
-              </h2>
-              {hasPermission('liter_statement', 'create') && (
-                <button
+      <div className="max-w-7xl mx-auto px-2 sm:px-3">
+        <PageHeader
+          icon="fa-file-alt"
+          title="My Liter Statement Reports"
+          subtitle="Monthly stock register summaries by category"
+          actions={hasPermission('liter_statement', 'create') && (
+            <Button
+              variant="success"
+              icon="fa-plus-circle"
+              onClick={() => {
+                resetForm();
+                setView('register');
+              }}
+            >
+              Create New Report
+            </Button>
+          )}
+        />
+
+        <Card padding="none" className="overflow-hidden">
+          {loading ? (
+            <LoadingState label="Loading reports..." />
+          ) : statements.length === 0 ? (
+            <EmptyState
+              icon="fa-folder-open"
+              title="No Reports Found"
+              description="You haven't created any stock reports yet."
+              action={hasPermission('liter_statement', 'create') && (
+                <Button
+                  icon="fa-plus-circle"
                   onClick={() => {
                     resetForm();
                     setView('register');
                   }}
-                  className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-4 sm:px-6 py-2.5 sm:py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base"
                 >
-                  <i className="fas fa-plus-circle"></i> Create New Report
-                </button>
+                  Create Your First Report
+                </Button>
               )}
-            </div>
-
-            {/* Desktop Table View */}
-            <div className="hidden md:block p-0 overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gradient-to-r from-primary to-primary-dark text-white">
-                  <tr>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Sl No</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Month</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Opening Balance</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Purchase</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Total</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Sales</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Closing Balance</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Beer Total</th>
-                    <th className="p-3 text-left text-xs font-medium uppercase">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200">
-                  {loading ? (
+            />
+          ) : (
+            <>
+              {/* Desktop Table View */}
+              <div className="hidden md:block p-4 sm:p-6">
+                <Table>
+                  <THead>
                     <tr>
-                      <td colSpan="9" className="p-8 text-center">
-                        <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-                      </td>
+                      <Th>Sl No</Th>
+                      <Th>Month</Th>
+                      <Th>Opening Balance</Th>
+                      <Th>Purchase</Th>
+                      <Th>Total</Th>
+                      <Th>Sales</Th>
+                      <Th>Closing Balance</Th>
+                      <Th>Beer Total</Th>
+                      <Th>Action</Th>
                     </tr>
-                  ) : statements.length === 0 ? (
-                    <tr>
-                      <td colSpan="9" className="p-8 text-center">
-                        <div className="text-gray-500">
-                          <i className="fas fa-folder-open text-4xl mb-4 block"></i>
-                          <h3 className="text-lg font-semibold mb-2">No Reports Found</h3>
-                          <p className="mb-4">You haven't created any stock reports yet.</p>
-                          {hasPermission('liter_statement', 'create') && (
-                            <button
-                              onClick={() => {
-                                resetForm();
-                                setView('register');
-                              }}
-                              className="bg-primary hover:bg-primary-dark text-white px-6 py-2 rounded-lg font-semibold transition-colors"
-                            >
-                              <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedStatements.map((stmt, index) => {
+                  </THead>
+                  <tbody>
+                    {paginatedStatements.map((stmt, index) => {
                       const totals = stmt.totals || {
                         opening: '0.000',
                         purchase: '0.000',
@@ -639,76 +644,38 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       const serialNumber = startIndex + index + 1;
 
                       return (
-                        <tr key={stmt.id} id={`statement-${stmt.id}`} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50 hover:bg-gray-100'}>
-                          <td className="p-3 text-sm">{serialNumber}</td>
-                          <td className="p-3 text-sm font-medium">{formatMonth(stmt.month, stmt.year)}</td>
-                          <td className="p-3 text-sm">{totals.opening}</td>
-                          <td className="p-3 text-sm">{totals.purchase}</td>
-                          <td className="p-3 text-sm font-bold">{totals.total}</td>
-                          <td className="p-3 text-sm">{totals.sales}</td>
-                          <td className="p-3 text-sm font-bold">{totals.closing}</td>
-                          <td className="p-3 text-sm font-bold">{totals.beer}</td>
-                          <td className="p-3 text-sm space-x-2">
-                            {hasPermission('liter_statement', 'edit') && (
-                              <button
-                                onClick={() => loadStatement(stmt.id)}
-                                className="bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
-                              >
-                                <i className="fas fa-edit"></i> Edit
-                              </button>
-                            )}
-                            {hasPermission('liter_statement', 'delete') && (
-                              <button
-                                onClick={() => deleteStatement(stmt.id)}
-                                className="bg-gradient-to-r from-red-500 to-pink-500 hover:from-red-600 hover:to-pink-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
-                              >
-                                <i className="fas fa-trash"></i> Delete
-                              </button>
-                            )}
-                            {hasPermission('liter_statement', 'view') && (
-                              <button
-                                onClick={() => downloadPDF(stmt.id)}
-                                className="bg-gradient-to-r from-purple-500 to-primary hover:from-purple-600 hover:to-primary text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center gap-1 btn-hover-lift"
-                              >
-                                <i className="fas fa-download"></i> PDF
-                              </button>
-                            )}
-                          </td>
-                        </tr>
+                        <Tr key={stmt.id} id={`statement-${stmt.id}`}>
+                          <Td>{serialNumber}</Td>
+                          <Td className="font-medium">{formatMonth(stmt.month, stmt.year)}</Td>
+                          <Td>{totals.opening}</Td>
+                          <Td>{totals.purchase}</Td>
+                          <Td className="font-bold text-gray-800">{totals.total}</Td>
+                          <Td>{totals.sales}</Td>
+                          <Td className="font-bold text-gray-800">{totals.closing}</Td>
+                          <Td className="font-bold text-gray-800">{totals.beer}</Td>
+                          <Td>
+                            <div className="flex flex-wrap gap-1.5">
+                              {hasPermission('liter_statement', 'edit') && (
+                                <Button size="sm" variant="info" icon="fa-edit" onClick={() => loadStatement(stmt.id)}>Edit</Button>
+                              )}
+                              {hasPermission('liter_statement', 'delete') && (
+                                <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteStatement(stmt.id)}>Delete</Button>
+                              )}
+                              {hasPermission('liter_statement', 'view') && (
+                                <Button size="sm" variant="purple" icon="fa-download" onClick={() => downloadPDF(stmt.id)}>PDF</Button>
+                              )}
+                            </div>
+                          </Td>
+                        </Tr>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    })}
+                  </tbody>
+                </Table>
+              </div>
 
-            {/* Mobile Card View */}
-            <div className="md:hidden p-4 space-y-4">
-              {loading ? (
-                <div className="flex justify-center items-center py-12">
-                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-                </div>
-              ) : statements.length === 0 ? (
-                <div className="text-center py-12">
-                  <div className="text-gray-500">
-                    <i className="fas fa-folder-open text-4xl mb-4 block"></i>
-                    <h3 className="text-lg font-semibold mb-2">No Reports Found</h3>
-                    <p className="mb-4 text-sm">You haven't created any stock reports yet.</p>
-                    {hasPermission('liter_statement', 'create') && (
-                      <button
-                        onClick={() => {
-                          resetForm();
-                          setView('register');
-                        }}
-                        className="bg-primary hover:bg-primary-dark text-white px-6 py-2.5 rounded-lg font-semibold transition-colors text-sm"
-                      >
-                        <i className="fas fa-plus-circle mr-2"></i> Create Your First Report
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                paginatedStatements.map((stmt, index) => {
+              {/* Mobile Card View */}
+              <div className="md:hidden divide-y divide-gray-100">
+                {paginatedStatements.map((stmt, index) => {
                   const totals = stmt.totals || {
                     opening: '0.000',
                     purchase: '0.000',
@@ -720,12 +687,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   const serialNumber = startIndex + index + 1;
 
                   return (
-                    <div key={stmt.id} id={`statement-${stmt.id}`} className="bg-white rounded-lg shadow-md border border-gray-200 p-4 space-y-3">
-                      <div className="flex justify-between items-start border-b pb-2">
-                        <div>
-                          <span className="text-xs text-gray-500">#{serialNumber}</span>
-                          <h3 className="text-base font-bold text-primary-dark">{formatMonth(stmt.month, stmt.year)}</h3>
-                        </div>
+                    <div key={stmt.id} id={`statement-${stmt.id}`} className="p-4 space-y-3">
+                      <div>
+                        <span className="text-xs text-gray-400">#{serialNumber}</span>
+                        <h3 className="text-base font-bold text-primary-dark">{formatMonth(stmt.month, stmt.year)}</h3>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-sm">
                         <div className="bg-gray-50 p-2 rounded">
@@ -753,65 +718,54 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                           <div className="font-bold text-purple-700">{totals.beer}</div>
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2 pt-2 border-t">
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100">
                         {hasPermission('liter_statement', 'edit') && (
-                          <button
-                            onClick={() => loadStatement(stmt.id)}
-                            className="flex-1 bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
-                          >
-                            <i className="fas fa-edit"></i> Edit
-                          </button>
+                          <Button size="sm" variant="info" icon="fa-edit" onClick={() => loadStatement(stmt.id)} className="flex-1">Edit</Button>
                         )}
                         {hasPermission('liter_statement', 'delete') && (
-                          <button
-                            onClick={() => deleteStatement(stmt.id)}
-                            className="flex-1 bg-gradient-to-r from-red-500 to-pink-500 hover:from-red-600 hover:to-pink-600 text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
-                          >
-                            <i className="fas fa-trash"></i> Delete
-                          </button>
+                          <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteStatement(stmt.id)} className="flex-1">Delete</Button>
                         )}
                         {hasPermission('liter_statement', 'view') && (
-                          <button
-                            onClick={() => downloadPDF(stmt.id)}
-                            className="flex-1 bg-gradient-to-r from-purple-500 to-primary hover:from-purple-600 hover:to-primary text-white px-3 py-2.5 rounded-lg text-xs font-semibold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-1 btn-hover-lift"
-                          >
-                            <i className="fas fa-download"></i> PDF
-                          </button>
+                          <Button size="sm" variant="purple" icon="fa-download" onClick={() => downloadPDF(stmt.id)} className="flex-1">PDF</Button>
                         )}
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
-            
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="flex flex-col items-center gap-2 mt-4 sm:mt-6 p-3 sm:p-4 bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl">
-                <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
-                <span className="text-xs font-semibold text-primary-dark">Page {currentPage} of {totalPages}</span>
+                })}
               </div>
-            )}
-          </div>
-        </div>
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div className="mt-1 pt-4 pb-4 sm:pb-6 border-t border-gray-100 flex flex-col items-center gap-2">
+                  <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                  <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
+                </div>
+              )}
+            </>
+          )}
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="p-2 sm:p-4 md:p-8 min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
+    <div className="p-2 sm:p-4 md:p-8 min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/30">
       <div className="max-w-7xl mx-auto">
         {/* Control Panel */}
-        <div className="bg-gradient-to-r from-primary to-primary-dark text-white rounded-xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-lg">
-          <div className="flex flex-col gap-4">
+        <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-xl shadow-primary/20 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none"></div>
+          <div className="flex flex-col gap-4 relative z-10">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
-              <h1 className="text-lg sm:text-xl font-bold flex items-center">
-                <i className="fas fa-chart-bar mr-2"></i> Liter Statement
+              <h1 className="text-lg sm:text-xl md:text-2xl font-bold flex items-center gap-3">
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <i className="fas fa-chart-bar"></i>
+                </span>
+                Liter Statement
               </h1>
               {hasPermission('liter_statement', 'view') && (
                 <button
                   onClick={() => downloadPDF()}
-                  className="w-full sm:w-auto bg-white/20 hover:bg-white/30 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md text-sm sm:text-base"
+                  className="w-full sm:w-auto bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md hover:-translate-y-0.5 text-sm sm:text-base"
                 >
                   <i className="fas fa-file-pdf"></i> Download PDF
                 </button>
@@ -823,30 +777,21 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   setView('list');
                   resetForm();
                 }}
-                className="w-full sm:w-auto bg-white/20 hover:bg-white/30 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md text-sm sm:text-base"
+                className="w-full sm:w-auto bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md hover:-translate-y-0.5 text-sm sm:text-base"
               >
                 <i className="fas fa-arrow-left"></i> Back to List
               </button>
               {(currentStatementId ? hasPermission('liter_statement', 'edit') : hasPermission('liter_statement', 'create')) && (
-                <button
-                  onClick={saveStatement}
-                  disabled={loading}
-                  className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 px-6 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-bold shadow-lg hover:shadow-xl disabled:opacity-50 btn-hover-lift text-sm sm:text-base"
-                >
-                  {loading ? (
-                    <div className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                  ) : (
-                    <i className="fas fa-save"></i>
-                  )}
+                <Button variant="success" fullWidth className="sm:w-auto" loading={loading} icon="fa-save" onClick={saveStatement}>
                   Save Record
-                </button>
+                </Button>
               )}
             </div>
           </div>
         </div>
 
         {/* Report Sheet */}
-        <div ref={sheetRef} className="bg-white rounded-xl shadow-xl p-3 sm:p-6 md:p-8 lg:p-10">
+        <div ref={sheetRef} className="bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-slate-100 p-3 sm:p-6 md:p-8 lg:p-10">
           {/* Header */}
           <div className="flex flex-col md:flex-row justify-between items-start gap-4 md:gap-4 border-b pb-4 border-gray-200 mb-4 sm:mb-6">
             <div className="w-full md:w-auto text-xs sm:text-sm text-gray-500 space-y-2">
@@ -918,10 +863,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
           {/* Table */}
           <div className="overflow-x-auto mb-4 sm:mb-6 -mx-3 sm:mx-0">
-            <div className="inline-block min-w-full align-middle">
-              <table className="w-full border-collapse border border-gray-300 text-xs sm:text-sm">
+            <div className="inline-block min-w-full align-middle rounded-xl overflow-hidden border border-slate-200 shadow-sm">
+              <table className="w-full border-collapse text-xs sm:text-sm">
                 <thead>
-                  <tr className="bg-gradient-to-r from-teal-50 to-primary/5 text-gray-700">
+                  <tr className="bg-gradient-to-r from-slate-50 to-primary/5 text-slate-700">
                     <th className="row-label border border-gray-300 p-2 sm:p-3 text-left font-bold bg-gray-100 sticky left-0 z-10 min-w-[120px] sm:min-w-[150px]">Category</th>
                     <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
                       <i className="fas fa-wine-bottle mr-1"></i>BRANDY <span className="text-xs text-gray-500 block">ಬ್ರಾಂಡಿ</span>
@@ -941,10 +886,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                     <th className="border border-gray-300 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
                       <i className="fas fa-wine-glass mr-1"></i>WINE <span className="text-xs text-gray-500 block">ವೈನ್</span>
                     </th>
-                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-900 text-white font-bold min-w-[90px] sm:min-w-[110px]">
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-gradient-to-br from-primary to-primary-dark text-white font-bold min-w-[90px] sm:min-w-[110px]">
                       <i className="fas fa-calculator mr-1"></i> TOTAL <span className="text-xs opacity-75 block">ಒಟ್ಟು (ಎಲ್ಲಾ)</span>
                     </th>
-                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-teal-800 text-white font-bold min-w-[80px] sm:min-w-[100px]">
+                    <th className="border border-gray-300 p-2 sm:p-3 text-center bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold min-w-[80px] sm:min-w-[100px]">
                       <i className="fas fa-beer mr-1"></i> BEER <span className="text-xs opacity-75 block">ಬಿಯರ್</span>
                     </th>
                   </tr>
@@ -992,7 +937,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
                     {getTotal('opening').toFixed(3)}
                   </td>
                   <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
@@ -1068,7 +1013,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
                     {getTotal('purchase').toFixed(3)}
                   </td>
                   <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
@@ -1112,10 +1057,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       {getTotalStock(brand).toFixed(3)}
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
                     {(getTotal('opening') + getTotal('purchase')).toFixed(3)}
                   </td>
-                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-teal-100 font-bold text-teal-800 text-xs sm:text-sm">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-teal-50 font-bold text-teal-700 text-xs sm:text-sm">
                     {getBeerTotalStock().toFixed(3)}
                   </td>
                 </tr>
@@ -1156,7 +1101,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </div>
                     </td>
                   ))}
-                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm">
+                  <td className="border border-gray-300 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
                     {getTotal('sales').toFixed(3)}
                   </td>
                   <td className="border border-gray-300 p-1.5 sm:p-2 bg-teal-50">
@@ -1208,12 +1153,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                       </td>
                     );
                   })}
-                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-purple-100 font-bold text-purple-900 text-xs sm:text-sm ${
+                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm ${
                     (getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600' : ''
                   }`}>
                     {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
                   </td>
-                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-teal-100 font-bold text-teal-800 text-xs sm:text-sm ${
+                  <td className={`border border-gray-300 p-2 sm:p-3 text-center bg-teal-50 font-bold text-teal-700 text-xs sm:text-sm ${
                     getBeerClosing() < 0 ? 'bg-red-100 text-red-600' : ''
                   }`}>
                     {getBeerClosing().toFixed(3)}
@@ -1244,11 +1189,17 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
       {/* Calculation Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[95vh] sm:max-h-[90vh] flex flex-col m-2 sm:m-0">
+        <div
+          className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-2 sm:p-4"
+          onClick={closeModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="calc-modal-title"
+        >
+          <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[95vh] sm:max-h-[90vh] flex flex-col m-2 sm:m-0" onClick={(e) => e.stopPropagation()}>
             <div className="bg-gradient-to-r from-primary to-primary-dark text-white p-3 sm:p-4 rounded-t-xl">
-              <h2 className="text-base sm:text-lg font-bold flex items-center">
-                <i className="fas fa-calculator mr-2"></i> Calculate {modalData.row} {modalData.brand}
+              <h2 id="calc-modal-title" className="text-base sm:text-lg font-bold flex items-center">
+                <i className="fas fa-calculator mr-2" aria-hidden="true"></i> Calculate {modalData.row} {modalData.brand}
               </h2>
             </div>
             <div className="flex-1 overflow-auto p-3 sm:p-4">
@@ -1292,12 +1243,9 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   </tbody>
                 </table>
               </div>
-              <button
-                onClick={addCalculationRow}
-                className="mt-3 sm:mt-2 w-full sm:w-auto px-4 py-2.5 sm:py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[auto]"
-              >
-                <i className="fas fa-plus mr-1"></i> Add Row
-              </button>
+              <Button variant="secondary" size="sm" className="mt-3 sm:mt-2 w-full sm:w-auto" icon="fa-plus" onClick={addCalculationRow}>
+                Add Row
+              </Button>
               <div className="mt-4 p-3 sm:p-2 bg-blue-50 border rounded text-right font-bold flex flex-col sm:flex-row justify-between items-center gap-2 sm:gap-0">
                 <span className="text-blue-700 flex items-center justify-center sm:justify-start">
                   <i className="fas fa-calculator mr-1"></i> Total Liter:
@@ -1308,18 +1256,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
               </div>
             </div>
             <div className="p-3 sm:p-4 border-t bg-gray-50 flex flex-col sm:flex-row justify-end gap-2 rounded-b-xl">
-              <button
-                onClick={applyCalculation}
-                className="w-full sm:w-auto bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-6 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base min-h-[44px] sm:min-h-[auto]"
-              >
-                <i className="fas fa-check"></i> OK
-              </button>
-              <button
-                onClick={closeModal}
-                className="w-full sm:w-auto bg-gradient-to-r from-gray-300 to-gray-400 hover:from-gray-400 hover:to-gray-500 text-gray-800 px-6 py-2.5 rounded-xl font-bold shadow-sm hover:shadow-md transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift text-sm sm:text-base min-h-[44px] sm:min-h-[auto]"
-              >
-                <i className="fas fa-times"></i> Cancel
-              </button>
+              <Button variant="success" fullWidth className="sm:w-auto" icon="fa-check" onClick={applyCalculation}>
+                OK
+              </Button>
+              <Button variant="secondary" fullWidth className="sm:w-auto" icon="fa-times" onClick={closeModal}>
+                Cancel
+              </Button>
             </div>
           </div>
         </div>

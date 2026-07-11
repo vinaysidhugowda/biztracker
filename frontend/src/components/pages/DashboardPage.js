@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import Card from '../common/Card';
+import EmptyState from '../common/EmptyState';
+import { Spinner } from '../common/Spinner';
 
 const DashboardPage = ({ onNavigate }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -304,13 +307,17 @@ const DashboardPage = ({ onNavigate }) => {
                         entries.literStatement.length > 0;
       
       days.push(
-        <div
+        <button
           key={day}
+          type="button"
           onClick={() => handleDateClick(date)}
-          className={`p-2 sm:p-3 md:p-4 m-0.5 sm:m-1 rounded-lg sm:rounded-xl cursor-pointer transition-all duration-300 relative ${
+          aria-label={`${date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}${hasEntries ? ', has entries' : ''}`}
+          className={`p-2 sm:p-3 md:p-4 m-0.5 sm:m-1 rounded-lg sm:rounded-xl transition-all duration-200 relative text-left ${
+            hasEntries ? 'cursor-pointer' : 'cursor-default'
+          } ${
             isToday
-              ? 'bg-gradient-to-br from-primary to-primary-dark text-white font-bold shadow-lg scale-105 ring-2 ring-primary/50'
-              : 'bg-white hover:bg-gradient-to-br hover:from-primary/10 hover:to-accent/10 border-2 border-gray-200 hover:border-primary/30 hover:shadow-md'
+              ? 'bg-gradient-to-br from-primary to-primary-dark text-white font-bold shadow-md scale-105 ring-2 ring-primary/40'
+              : 'bg-white hover:bg-gradient-to-br hover:from-primary/10 hover:to-accent/10 border border-slate-200/80 hover:border-primary/30 hover:shadow-md'
           }`}
         >
           <div className="text-sm sm:text-base md:text-lg font-semibold mb-0.5 sm:mb-1">{day}</div>
@@ -318,22 +325,22 @@ const DashboardPage = ({ onNavigate }) => {
             <div className="flex gap-1 justify-center items-center mt-1">
               {entries.dailyBusiness.length > 0 && (
                 <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center" title="Daily Business">
-                  <i className="fas fa-clipboard-check text-white text-xs"></i>
+                  <i className="fas fa-clipboard-check text-white text-xs" aria-hidden="true"></i>
                 </div>
               )}
               {entries.stockCheck.length > 0 && (
                 <div className="w-5 h-5 rounded-full bg-green-500 flex items-center justify-center" title="Stock Check">
-                  <i className="fas fa-boxes text-white text-xs"></i>
+                  <i className="fas fa-boxes text-white text-xs" aria-hidden="true"></i>
                 </div>
               )}
               {entries.literStatement.length > 0 && (
                 <div className="w-5 h-5 rounded-full bg-yellow-500 flex items-center justify-center" title="Liter Statement">
-                  <i className="fas fa-file-alt text-white text-xs"></i>
+                  <i className="fas fa-file-alt text-white text-xs" aria-hidden="true"></i>
                 </div>
               )}
             </div>
           )}
-        </div>
+        </button>
       );
     }
 
@@ -352,7 +359,7 @@ const DashboardPage = ({ onNavigate }) => {
       </div>
 
       {/* Calendar Section */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-xl border border-gray-100 card-hover">
+      <Card hover>
         <div className="flex justify-between items-center mb-4 sm:mb-6 flex-wrap gap-3 sm:gap-4">
           <h2 className="text-xl sm:text-2xl md:text-3xl font-bold gradient-text">
             {months[currentDate.getMonth()]} {currentDate.getFullYear()}
@@ -360,22 +367,24 @@ const DashboardPage = ({ onNavigate }) => {
           <div className="flex gap-3">
             <button
               onClick={prevMonth}
+              aria-label="Previous month"
               className="w-12 h-12 rounded-xl bg-gradient-to-br from-gray-100 to-gray-200 border border-gray-300 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
             >
-              <i className="fas fa-chevron-left"></i>
+              <i className="fas fa-chevron-left" aria-hidden="true"></i>
             </button>
             <button
               onClick={nextMonth}
+              aria-label="Next month"
               className="w-12 h-12 rounded-xl bg-gradient-to-br from-gray-100 to-gray-200 border border-gray-300 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
             >
-              <i className="fas fa-chevron-right"></i>
+              <i className="fas fa-chevron-right" aria-hidden="true"></i>
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 sm:mb-3">
           {weekdays.map(day => (
-            <div key={day} className="text-center font-bold py-2 sm:py-3 text-xs sm:text-sm uppercase text-gray-600 bg-gray-50 rounded-lg">
+            <div key={day} className="text-center font-bold py-2 sm:py-3 text-xs sm:text-sm uppercase text-slate-500 bg-slate-50 rounded-lg border border-slate-100">
               {day}
             </div>
           ))}
@@ -383,17 +392,15 @@ const DashboardPage = ({ onNavigate }) => {
 
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {loadingEntries ? (
-            <div className="col-span-7 flex items-center justify-center py-12">
-              <div className="text-center">
-                <i className="fas fa-spinner fa-spin text-4xl text-primary mb-4"></i>
-                <p className="text-gray-600">Loading calendar entries...</p>
-              </div>
+            <div className="col-span-7 flex flex-col items-center justify-center py-12 gap-3">
+              <Spinner size="lg" />
+              <p className="text-gray-600 text-sm font-medium">Loading calendar entries...</p>
             </div>
           ) : (
             renderCalendar()
           )}
         </div>
-      </div>
+      </Card>
 
       {/* Date Modal */}
       {showDateModal && selectedDate && (
@@ -504,11 +511,11 @@ const DashboardPage = ({ onNavigate }) => {
       )}
 
       {/* Recent Activities */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 shadow-xl border border-gray-100">
+      <Card>
         <div className="flex items-center justify-between mb-4 sm:mb-6">
           <h3 className="text-xl sm:text-2xl font-bold gradient-text flex items-center gap-2 sm:gap-3">
             <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-primary/20 to-accent/20 rounded-xl flex items-center justify-center">
-              <i className="fas fa-history text-primary text-sm sm:text-base"></i>
+              <i className="fas fa-history text-primary text-sm sm:text-base" aria-hidden="true"></i>
             </div>
             Recent Activities
           </h3>
@@ -557,14 +564,14 @@ const DashboardPage = ({ onNavigate }) => {
               </div>
             ))
           ) : (
-            <div className="text-center py-12 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-300">
-              <i className="fas fa-inbox text-5xl text-gray-400 mb-4"></i>
-              <p className="text-gray-500 font-medium">No recent activities</p>
-              <p className="text-sm text-gray-400 mt-1">Your activities will appear here</p>
-            </div>
+            <EmptyState
+              icon="fa-inbox"
+              title="No recent activities"
+              description="Your activities will appear here"
+            />
           )}
         </div>
-      </div>
+      </Card>
     </div>
   );
 };

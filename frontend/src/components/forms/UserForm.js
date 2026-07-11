@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
+import { FormField, Input } from '../common/FormField';
+import Button from '../common/Button';
 
 const MODULES = [
   { key: 'daily_business', label: 'Daily Business' },
@@ -245,26 +247,25 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
     <form onSubmit={handleSubmit} className="space-y-6">
       <div>
         <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-          <i className="fas fa-user text-primary"></i>
+          <i className="fas fa-user text-primary" aria-hidden="true"></i>
           Basic Information
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-semibold text-dark mb-2">Name *</label>
-            <input
+          <FormField label="Name" htmlFor="user-name" required error={errors.name}>
+            <Input
+              id="user-name"
               type="text"
               name="name"
               value={formData.name}
               onChange={handleChange}
               required
-              className={`w-full px-4 py-2.5 rounded-xl border-2 ${errors.name ? 'border-red-400' : 'border-gray-200'} focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all`}
+              error={errors.name}
             />
-            {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
-          </div>
+          </FormField>
 
-          <div>
-            <label className="block text-sm font-semibold text-dark mb-2">Phone Number *</label>
-            <input
+          <FormField label="Phone Number" htmlFor="user-phone" required error={errors.phone}>
+            <Input
+              id="user-phone"
               type="text"
               name="phone"
               value={formData.phone}
@@ -273,39 +274,24 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
               minLength={10}
               maxLength={20}
               pattern="[0-9]{10,20}"
-              className={`w-full px-4 py-2.5 rounded-xl border-2 ${errors.phone ? 'border-red-400' : 'border-gray-200'} focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all`}
+              error={errors.phone}
             />
-            {errors.phone && <p className="text-red-500 text-sm mt-1">{errors.phone}</p>}
-          </div>
+          </FormField>
 
-          <div>
-            <label className="block text-sm font-semibold text-dark mb-2">Shop Name</label>
-            <input
-              type="text"
-              name="shop_name"
-              value={formData.shop_name}
-              onChange={handleChange}
-              className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all"
-            />
-          </div>
+          <FormField label="Shop Name" htmlFor="user-shop-name">
+            <Input id="user-shop-name" type="text" name="shop_name" value={formData.shop_name} onChange={handleChange} />
+          </FormField>
 
-          <div>
-            <label className="block text-sm font-semibold text-dark mb-2">Shop Code</label>
-            <input
-              type="text"
-              name="shop_code"
-              value={formData.shop_code}
-              onChange={handleChange}
-              className="w-full px-4 py-2.5 rounded-xl border-2 border-gray-200 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all"
-            />
-          </div>
+          <FormField label="Shop Code" htmlFor="user-shop-code">
+            <Input id="user-shop-code" type="text" name="shop_code" value={formData.shop_code} onChange={handleChange} />
+          </FormField>
         </div>
       </div>
 
       <div className="border-t border-gray-100 pt-6">
         <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-          <i className="fas fa-user-tag text-primary"></i>
-          Select Roles *
+          <i className="fas fa-user-tag text-primary" aria-hidden="true"></i>
+          Select Roles <span className="text-red-500">*</span>
         </h3>
         <div className="flex flex-wrap gap-4">
           <label className="flex items-center gap-3 cursor-pointer px-4 py-3 rounded-xl border-2 border-gray-200 hover:border-primary/50 transition-all">
@@ -327,7 +313,7 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
             <span className="font-semibold">Staff</span>
           </label>
         </div>
-        {errors.roles && <p className="text-red-500 text-sm mt-2">{errors.roles}</p>}
+        {errors.roles && <p className="text-red-500 text-xs mt-2 flex items-center gap-1"><i className="fas fa-circle-exclamation" aria-hidden="true"></i>{errors.roles}</p>}
       </div>
 
       {formData.roles.length > 0 && (
@@ -382,76 +368,63 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {formData.roles.includes('manager') && (
-              <div>
-                <label className="block text-sm font-semibold text-dark mb-2">
-                  Manager Password {isEdit ? '(leave blank to keep current)' : '*'}
-                </label>
-                <input
+              <FormField
+                label={`Manager Password${isEdit ? ' (leave blank to keep current)' : ''}`}
+                htmlFor="user-manager-password"
+                required={!isEdit}
+                error={errors.managerPassword}
+              >
+                <Input
+                  id="user-manager-password"
                   type="password"
                   name="managerPassword"
                   value={formData.managerPassword}
                   onChange={handleChange}
                   required={!isEdit}
                   minLength={6}
-                  className={`w-full px-4 py-2.5 rounded-xl border-2 ${errors.managerPassword ? 'border-red-400' : 'border-gray-200'} focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all`}
+                  autoComplete="new-password"
+                  error={errors.managerPassword}
                 />
-                {errors.managerPassword && <p className="text-red-500 text-sm mt-1">{errors.managerPassword}</p>}
-              </div>
+              </FormField>
             )}
 
             {formData.roles.includes('staff') && (
-              <div>
-                <label className="block text-sm font-semibold text-dark mb-2">
-                  Staff Password {isEdit ? '(leave blank to keep current)' : '*'}
-                </label>
-                <input
+              <FormField
+                label={`Staff Password${isEdit ? ' (leave blank to keep current)' : ''}`}
+                htmlFor="user-staff-password"
+                required={!isEdit}
+                error={errors.staffPassword}
+              >
+                <Input
+                  id="user-staff-password"
                   type="password"
                   name="staffPassword"
                   value={formData.staffPassword}
                   onChange={handleChange}
                   required={!isEdit}
                   minLength={6}
-                  className={`w-full px-4 py-2.5 rounded-xl border-2 ${errors.staffPassword ? 'border-red-400' : 'border-gray-200'} focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all`}
+                  autoComplete="new-password"
+                  error={errors.staffPassword}
                 />
-                {errors.staffPassword && <p className="text-red-500 text-sm mt-1">{errors.staffPassword}</p>}
-              </div>
+              </FormField>
             )}
           </div>
         </div>
       )}
 
       {errors.general && (
-        <div className="p-4 bg-red-50 border-2 border-red-200 rounded-xl">
-          <p className="text-red-600 text-sm font-medium"><i className="fas fa-exclamation-circle mr-2"></i>{errors.general}</p>
+        <div className="p-4 bg-red-50 border-2 border-red-200 rounded-xl" role="alert">
+          <p className="text-red-600 text-sm font-medium"><i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>{errors.general}</p>
         </div>
       )}
 
       <div className="flex gap-4 pt-4 border-t border-gray-100">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={loading}
-          className="flex-1 px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition-all duration-300 disabled:opacity-50"
-        >
+        <Button type="button" variant="secondary" fullWidth onClick={onCancel} disabled={loading}>
           Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={loading}
-          className="flex-1 px-6 py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all duration-300 disabled:opacity-50 font-bold btn-hover-lift flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <i className="fas fa-spinner fa-spin"></i>
-              <span>{isEdit ? 'Saving...' : 'Creating...'}</span>
-            </>
-          ) : (
-            <>
-              <i className={`fas ${isEdit ? 'fa-save' : 'fa-plus'}`}></i>
-              <span>{isEdit ? 'Update User' : 'Create User'}</span>
-            </>
-          )}
-        </button>
+        </Button>
+        <Button type="submit" fullWidth loading={loading} icon={isEdit ? 'fa-save' : 'fa-plus'}>
+          {loading ? (isEdit ? 'Saving...' : 'Creating...') : (isEdit ? 'Update User' : 'Create User')}
+        </Button>
       </div>
     </form>
   );

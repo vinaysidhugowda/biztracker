@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChangePasswordModal from '../modals/ChangePasswordModal';
+import Button from '../common/Button';
 
 const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => {
   const { logout, user, isAdmin } = useAuth();
@@ -36,154 +37,94 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex fixed left-0 top-0 h-full w-64 bg-white shadow-xl flex-col gap-4 p-4 border-r border-gray-200 z-50`}>
-        <div className="text-2xl font-extrabold text-center py-4 gradient-text relative">
-          <div className="flex items-center justify-center gap-2">
-            <div className="w-10 h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
-              <i className="fas fa-chart-line text-white text-lg"></i>
-            </div>
-            <span>BizTracker</span>
-          </div>
-          <div className="absolute bottom-2 left-1/4 w-1/2 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent rounded-full"></div>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto">
-          <ul className="space-y-2">
-            {menuItems.map((item) => (
-              <li key={item.id}>
-                <button
-                  onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center gap-2 px-4 py-3.5 rounded-xl transition-all duration-300 group relative ${
-                    (item.page && activePage === item.page)
-                      ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg shadow-primary/30'
-                      : 'bg-gray-50 text-gray-700 hover:bg-gradient-to-r hover:from-primary/10 hover:to-accent/10 hover:text-primary hover:shadow-md'
-                  }`}
-                >
-                  <i className={`${item.icon} text-lg ${(item.page && activePage === item.page) ? 'text-white' : 'text-primary group-hover:scale-110'} transition-transform duration-300`}></i>
-                  <span className="font-semibold text-sm">{item.label}</span>
-                  {(item.page && activePage === item.page) && (
-                    <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-white rounded-l-full"></div>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </nav>
-
-        <div className="border-t border-gray-200 pt-4">
-          <button
-            onClick={() => setUserMenuOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between px-4 py-3.5 rounded-xl bg-gray-50 hover:bg-primary/10 hover:text-primary transition-all duration-300"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center shadow-md">
-                <i className="fas fa-user text-lg"></i>
-              </div>
-              <div className="text-left">
-                <p className="text-sm font-semibold truncate">{user?.name || 'User'}</p>
-                <p className="text-xs text-gray-500">{isAdmin ? 'Administrator' : (user?.role || 'Member')}</p>
-              </div>
-            </div>
-            <i className={`fas fa-chevron-down text-sm transition-transform duration-300 ${userMenuOpen ? 'rotate-180' : ''}`}></i>
-          </button>
-
-          {userMenuOpen && (
-            <div className="mt-4 space-y-3 animate-fade-in">
-              <button
-                onClick={() => setChangePasswordOpen(true)}
-                className="w-full flex items-center px-4 py-3.5 rounded-xl border border-primary/30 text-primary hover:bg-primary/5 transition-all duration-300 font-semibold text-sm shadow-sm btn-hover-lift"
-              >
-                <i className="fas fa-key mr-3"></i>
-                Change Password
-              </button>
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm shadow-sm hover:shadow-lg btn-hover-lift"
-              >
-                <i className="fas fa-sign-out-alt mr-3"></i>
-                Logout
-              </button>
-            </div>
-          )}
-        </div>
-      </aside>
-
-      {/* Mobile Sidebar */}
+      {/* Sidebar - a single responsive tree: slides in on mobile via transform,
+          permanently visible on desktop via md:translate-x-0 */}
       <aside
-        className={`fixed left-0 top-0 h-full w-72 bg-white shadow-2xl flex-col gap-6 p-6 border-r border-gray-200 z-50 transform transition-transform duration-300 ${
+        className={`fixed left-0 top-0 h-full w-72 md:w-64 bg-white shadow-xl flex flex-col gap-6 md:gap-4 p-6 md:p-4 border-r border-slate-200/60 z-50 transform transition-transform duration-300 md:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } md:hidden flex`}
+        }`}
       >
-        <div className="text-xl font-extrabold text-center py-4 gradient-text">
+        <div className="text-xl md:text-2xl font-extrabold text-center py-4 gradient-text relative shrink-0">
           <div className="flex items-center justify-center gap-2">
-            <div className="w-8 h-8 bg-gradient-to-br from-primary to-accent rounded-lg flex items-center justify-center">
-              <i className="fas fa-chart-line text-white text-sm"></i>
+            <div className="w-8 h-8 md:w-10 md:h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-md shadow-primary/15">
+              <i className="fas fa-chart-line text-white text-sm md:text-lg"></i>
             </div>
-            <span>BizTracker</span>
+            <span className="font-bold">BizTracker</span>
           </div>
+          <div className="hidden md:block absolute bottom-2 left-1/4 w-1/2 h-0.5 bg-gradient-to-r from-transparent via-primary/50 to-transparent rounded-full"></div>
         </div>
 
-        <nav className="flex-1 overflow-y-auto">
-          <ul className="space-y-2">
-            {menuItems.map((item) => (
-              <li key={item.id}>
-                <button
-                  onClick={() => handleMenuClick(item)}
-                  className={`w-full flex items-center gap-2 px-4 py-3.5 rounded-xl transition-all duration-300 ${
-                    (item.page && activePage === item.page)
-                      ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-lg'
-                      : 'bg-gray-50 text-gray-700 hover:bg-primary/10 hover:text-primary'
-                  }`}
-                >
-                  <i className={`${item.icon} text-lg`}></i>
-                  <span className="font-semibold text-sm">{item.label}</span>
-                </button>
-              </li>
-            ))}
+        <nav className="flex-1 overflow-y-auto" aria-label="Main navigation">
+          <ul className="space-y-1.5">
+            {menuItems.map((item) => {
+              const isActive = item.page && activePage === item.page;
+              return (
+                <li key={item.id}>
+                  <button
+                    onClick={() => handleMenuClick(item)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`w-full flex items-center gap-2.5 px-4 py-3 rounded-xl transition-all duration-200 group relative ${
+                      isActive
+                        ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <i className={`${item.icon} text-base ${isActive ? 'text-white' : 'text-primary/80 group-hover:scale-110'} transition-transform duration-200`} aria-hidden="true"></i>
+                    <span className="font-semibold text-sm">{item.label}</span>
+                    {isActive && (
+                      <div className="hidden md:block absolute right-0 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-white rounded-l-full"></div>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </nav>
 
-        <div className="border-t border-gray-200 pt-4">
+        <div className="border-t border-slate-100 pt-4 shrink-0">
           <button
             onClick={() => setUserMenuOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between px-4 py-3.5 rounded-xl bg-gray-50 hover:bg-primary/10 hover:text-primary transition-all duration-300"
+            aria-expanded={userMenuOpen}
+            className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-100 transition-all duration-200"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center shadow-md">
-                <i className="fas fa-user text-base"></i>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 md:w-10 md:h-10 rounded-full bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center shadow shrink-0 animate-pulse-slow">
+                <i className="fas fa-user text-sm md:text-base" aria-hidden="true"></i>
               </div>
-              <div className="text-left">
-                <p className="text-sm font-semibold truncate">{user?.name || 'User'}</p>
-                <p className="text-xs text-gray-500">{isAdmin ? 'Administrator' : (user?.role || 'Member')}</p>
+              <div className="text-left min-w-0">
+                <p className="text-sm font-bold text-slate-800 truncate">{user?.name || 'User'}</p>
+                <p className="text-xs text-slate-400 font-semibold truncate">{isAdmin ? 'Administrator' : (user?.currentRole || 'Member')}</p>
               </div>
             </div>
-            <i className={`fas fa-chevron-down text-xs transition-transform duration-300 ${userMenuOpen ? 'rotate-180' : ''}`}></i>
+            <i className={`fas fa-chevron-down text-xs text-slate-400 transition-transform duration-300 shrink-0 ${userMenuOpen ? 'rotate-180' : ''}`} aria-hidden="true"></i>
           </button>
 
           {userMenuOpen && (
             <div className="mt-4 space-y-3 animate-fade-in">
-              <button
+              <Button
+                variant="outline"
+                fullWidth
+                icon="fa-key"
                 onClick={() => {
                   setChangePasswordOpen(true);
                   setSidebarOpen(false);
                 }}
-                className="w-full flex items-center px-4 py-3.5 rounded-xl border border-primary/30 text-primary hover:bg-primary/5 transition-all duration-300 font-semibold text-sm"
               >
-                <i className="fas fa-key mr-3"></i>
                 Change Password
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="danger"
+                fullWidth
+                icon="fa-sign-out-alt"
                 onClick={handleLogout}
-                className="w-full flex items-center px-4 py-3.5 rounded-xl bg-gradient-to-r from-red-50 to-pink-50 text-red-600 hover:from-red-500 hover:to-pink-500 hover:text-white transition-all duration-300 font-semibold text-sm"
               >
-                <i className="fas fa-sign-out-alt mr-3"></i>
                 Logout
-              </button>
+              </Button>
             </div>
           )}
         </div>
       </aside>
+
       <ChangePasswordModal
         isOpen={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
@@ -193,4 +134,3 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
 };
 
 export default Sidebar;
-

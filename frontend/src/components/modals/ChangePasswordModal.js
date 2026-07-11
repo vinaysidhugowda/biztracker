@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import api from '../../utils/api';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { FormField, Input } from '../common/FormField';
+import Button from '../common/Button';
 
 const initialState = {
   currentPassword: '',
@@ -35,6 +37,15 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [isOpen, onClose]);
 
   if (!isOpen) {
     return null;
@@ -132,105 +143,72 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
             className="rounded-xl bg-gray-100 p-2 text-gray-500 hover:bg-gray-200"
             aria-label="Close change password modal"
           >
-            <i className="fas fa-times"></i>
+            <i className="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <label className="mb-1 block text-sm font-semibold text-gray-700" htmlFor="currentPassword">
-              Current Password
-            </label>
-            <input
+          <FormField label="Current Password" htmlFor="currentPassword" error={fieldErrors.currentPassword}>
+            <Input
               id="currentPassword"
               name="currentPassword"
               type="password"
               autoComplete="current-password"
-              className={`w-full rounded-xl border px-4 py-3 focus:outline-none focus:ring-2 ${
-                fieldErrors.currentPassword ? 'border-red-400 focus:ring-red-200' : 'border-gray-200 focus:ring-primary/30'
-              }`}
               placeholder="Enter current password"
               value={formValues.currentPassword}
               onChange={handleInputChange}
               disabled={isSubmitting}
+              error={fieldErrors.currentPassword}
             />
-            {fieldErrors.currentPassword && (
-              <p className="mt-1 text-sm text-red-500">{fieldErrors.currentPassword}</p>
-            )}
-          </div>
+          </FormField>
 
-          <div>
-            <label className="mb-1 block text-sm font-semibold text-gray-700" htmlFor="newPassword">
-              New Password
-            </label>
-            <input
+          <FormField label="New Password" htmlFor="newPassword" error={fieldErrors.newPassword}>
+            <Input
               id="newPassword"
               name="newPassword"
               type="password"
               autoComplete="new-password"
-              className={`w-full rounded-xl border px-4 py-3 focus:outline-none focus:ring-2 ${
-                fieldErrors.newPassword ? 'border-red-400 focus:ring-red-200' : 'border-gray-200 focus:ring-primary/30'
-              }`}
               placeholder="Enter new password"
               value={formValues.newPassword}
               onChange={handleInputChange}
               disabled={isSubmitting}
+              error={fieldErrors.newPassword}
             />
-            {fieldErrors.newPassword && (
-              <p className="mt-1 text-sm text-red-500">{fieldErrors.newPassword}</p>
-            )}
-          </div>
+          </FormField>
 
-          <div>
-            <label className="mb-1 block text-sm font-semibold text-gray-700" htmlFor="confirmPassword">
-              Confirm Password
-            </label>
-            <input
+          <FormField label="Confirm Password" htmlFor="confirmPassword" error={fieldErrors.confirmPassword}>
+            <Input
               id="confirmPassword"
               name="confirmPassword"
               type="password"
               autoComplete="new-password"
-              className={`w-full rounded-xl border px-4 py-3 focus:outline-none focus:ring-2 ${
-                fieldErrors.confirmPassword ? 'border-red-400 focus:ring-red-200' : 'border-gray-200 focus:ring-primary/30'
-              }`}
               placeholder="Confirm new password"
               value={formValues.confirmPassword}
               onChange={handleInputChange}
               disabled={isSubmitting}
+              error={fieldErrors.confirmPassword}
             />
-            {fieldErrors.confirmPassword && (
-              <p className="mt-1 text-sm text-red-500">{fieldErrors.confirmPassword}</p>
-            )}
-          </div>
+          </FormField>
 
           {serverError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600" role="alert">
               {serverError}
             </div>
           )}
 
           {successMessage && (
-            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-600">
+            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-600" role="status">
               {successMessage}
             </div>
           )}
 
           <div className="mt-6 flex items-center justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-gray-200 px-5 py-2.5 font-semibold text-gray-600 hover:bg-gray-50"
-              disabled={isSubmitting}
-            >
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-gradient-to-r from-primary to-primary-dark px-5 py-2.5 font-semibold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-70"
-              disabled={isSubmitting}
-            >
+            </Button>
+            <Button type="submit" loading={isSubmitting}>
               {isSubmitting ? 'Saving...' : 'Save Password'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

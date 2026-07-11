@@ -2,8 +2,15 @@ import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../context/ConfirmContext';
 import AddBrandModal from '../AddBrandModal';
 import Pagination from '../common/Pagination';
+import Card from '../common/Card';
+import Button from '../common/Button';
+import PageHeader from '../common/PageHeader';
+import EmptyState from '../common/EmptyState';
+import { LoadingState } from '../common/Spinner';
+import { Table, THead, Th, Tr, Td } from '../common/Table';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -14,6 +21,7 @@ if (typeof window !== 'undefined') {
 const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
   const { hasPermission } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
 
   // View state: 'list' or 'form'
   const [view, setView] = useState('list');
@@ -420,10 +428,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   };
 
   const deleteRecord = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this stock check record?')) {
-      return;
-    }
-    
+    const confirmed = await confirm({
+      title: 'Delete this stock check record?',
+      message: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
+
     try {
       await api.delete(`/stock/check-records/${id}`);
       loadRecords();
@@ -804,16 +816,25 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       return;
     }
 
-    // Enter key moves to next field
+    // Enter key moves to next field, and wraps to the next row if at the end of the row
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (nextField) {
-        // Find the next input in the same row
-        const inputs = e.target.closest('tr').querySelectorAll('input');
-        const currentIndex = Array.from(inputs).indexOf(e.target);
-        if (currentIndex < inputs.length - 1) {
-          inputs[currentIndex + 1].focus();
-          inputs[currentIndex + 1].select();
+      const currentRow = e.target.closest('tr');
+      const inputs = Array.from(currentRow.querySelectorAll('input'));
+      const currentIndex = inputs.indexOf(e.target);
+      
+      if (currentIndex < inputs.length - 1) {
+        inputs[currentIndex + 1].focus();
+        inputs[currentIndex + 1].select();
+      } else {
+        // Move to the first input of the next row
+        const nextRow = currentRow.nextElementSibling;
+        if (nextRow) {
+          const nextRowInputs = nextRow.querySelectorAll('input');
+          if (nextRowInputs.length > 0) {
+            nextRowInputs[0].focus();
+            nextRowInputs[0].select();
+          }
         }
       }
     }
@@ -1141,14 +1162,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
   if (loading) {
     return (
-      <div style={{
-        minHeight: '100vh',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center'
-      }}>
-        <div style={{ textAlign: 'center', color: '#222', fontSize: '18px' }}>Loading...</div>
+      <div className="max-w-[99%] mx-auto px-2 sm:px-4">
+        <LoadingState label="Loading stock check..." />
       </div>
     );
   }
@@ -1156,255 +1171,138 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   // Records List View
   if (view === 'list') {
     return (
-      <>
-        <style>{`
-          /* Hide number input spinners */
-          input[type="number"]::-webkit-outer-spin-button,
-          input[type="number"]::-webkit-inner-spin-button {
-            -webkit-appearance: none;
-            margin: 0;
-          }
-          input[type="number"] {
-            -moz-appearance: textfield;
-          }
-          /* Excel-like input styling */
-          .excel-input {
-            border: 1px solid #d1d5db !important;
-            border-radius: 2px !important;
-            padding: 6px 8px !important;
-            font-size: 13px !important;
-            background: #ffffff !important;
-            transition: all 0.15s ease !important;
-          }
-          .excel-input:focus {
-            border-color: #4361ee !important;
-            box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.1) !important;
-            outline: none !important;
-          }
-          .excel-input:hover:not(:focus) {
-            border-color: #9ca3af !important;
-          }
-        `}</style>
-        <div style={{
-          minHeight: '100vh',
-          background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
-          padding: '24px',
-          fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
-        }}>
-        <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-          {/* Header Card */}
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '12px',
-            padding: '16px',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
-            marginBottom: '20px'
-          }}>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '12px',
-              flexWrap: 'wrap'
-            }}>
-              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#222' }}>
-                Stock Check Records
-              </h2>
-              {hasPermission('stock_check', 'create') && (
-                <button
-                  onClick={createNewStockCheck}
-                  style={{
-                    background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
-                    color: '#fff',
-                    border: 'none',
-                    padding: '10px 16px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                    fontSize: '14px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
-                    transition: 'all 0.3s ease'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.target.style.transform = 'translateY(-2px)';
-                    e.target.style.boxShadow = '0 12px 25px rgba(67,97,238,0.2)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.target.style.transform = 'translateY(0)';
-                    e.target.style.boxShadow = '0 8px 20px rgba(67,97,238,0.12)';
-                  }}
-                >
-                  <i className="fas fa-plus"></i> Create Stock Check
-                </button>
-              )}
-            </div>
-          </div>
+      <div className="max-w-[99%] mx-auto px-2 sm:px-4">
+        <PageHeader
+          icon="fa-boxes"
+          title="Stock Check Records"
+          subtitle="Review and manage saved stock check entries"
+          actions={hasPermission('stock_check', 'create') && (
+            <Button icon="fa-plus" onClick={createNewStockCheck}>Create Stock Check</Button>
+          )}
+        />
 
-          {/* Records Table */}
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '12px',
-            padding: '16px',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.08)',
-            overflowX: 'auto'
-          }}>
-            <h4 style={{ margin: '0 0 14px 0', color: '#1e293b', fontSize: '15px' }}>
-              Stock Check History
-            </h4>
-            {records.length === 0 ? (
-              <div style={{
-                textAlign: 'center',
-                padding: '30px',
-                color: '#94a3b8',
-                fontStyle: 'italic'
-              }}>
-                No stock check records found. Click "Create Stock Check" to add your first record.
-              </div>
-            ) : (
-              <>
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '10px', minWidth: '800px' }}>
-                  <thead>
+        {/* Records Table */}
+        <Card padding="none" className="overflow-hidden">
+          <h4 className="text-base font-semibold text-gray-800 p-4 sm:p-6 pb-0">
+            Stock Check History
+          </h4>
+          {records.length === 0 ? (
+            <EmptyState
+              icon="fa-boxes"
+              title="No stock check records found"
+              description='Click "Create Stock Check" to add your first record.'
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden lg:block p-4 sm:p-6">
+                <Table>
+                  <THead>
                     <tr>
-                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>S.No</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>Date</th>
+                      <Th>S.No</Th>
+                      <Th>Date</Th>
                       {categoryOrder.map(cat => (
-                        <th key={cat} style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>{cat === 'RTD' ? 'RTD (breezer)' : cat}</th>
+                        <Th key={cat}>{cat === 'RTD' ? 'RTD (breezer)' : cat}</Th>
                       ))}
-                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px' }}>Total</th>
-                      <th style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', background: '#f8fafc', color: '#64748b', fontWeight: 600, fontSize: '12px', minWidth: '180px' }}>Actions</th>
+                      <Th>Total</Th>
+                      <Th className="min-w-[190px]">Actions</Th>
                     </tr>
-                  </thead>
+                  </THead>
                   <tbody>
                     {paginatedRecords.map((record, index) => {
                       const categoryTotals = getRecordCategoryTotals(record);
                       const recordTotal = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
                       const serialNumber = startIndex + index + 1;
                       return (
-                        <tr key={record.id} id={`record-${record.id}`}>
-                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{serialNumber}</td>
-                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{formatDate(record.check_date)}</td>
+                        <Tr key={record.id} id={`record-${record.id}`}>
+                          <Td>{serialNumber}</Td>
+                          <Td>{formatDate(record.check_date)}</Td>
                           {categoryOrder.map(cat => (
-                            <td key={cat} style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>{categoryTotals[cat]}</td>
+                            <Td key={cat}>{categoryTotals[cat]}</Td>
                           ))}
-                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px', fontWeight: 'bold' }}>{recordTotal}</td>
-                          <td style={{ padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '13px' }}>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <Td className="font-bold text-gray-800">{recordTotal}</Td>
+                          <Td>
+                            <div className="flex flex-wrap gap-1.5">
                               {hasPermission('stock_check', 'view') && (
-                                <button
-                                  onClick={() => viewRecord(record.id)}
-                                  style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    color: 'white',
-                                    fontSize: '11px',
-                                    cursor: 'pointer',
-                                    background: '#3b82f6',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    minHeight: '36px',
-                                    transition: 'all 0.2s'
-                                  }}
-                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
-                                >
-                                  <i className="fas fa-eye"></i> View
-                                </button>
+                                <Button size="sm" variant="info" icon="fa-eye" onClick={() => viewRecord(record.id)}>View</Button>
                               )}
                               {hasPermission('stock_check', 'edit') && (
-                                <button
-                                  onClick={() => editRecord(record.id)}
-                                  style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    color: 'white',
-                                    fontSize: '11px',
-                                    cursor: 'pointer',
-                                    background: '#10b981',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    minHeight: '36px',
-                                    transition: 'all 0.2s'
-                                  }}
-                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
-                                >
-                                  <i className="fas fa-edit"></i> Edit
-                                </button>
+                                <Button size="sm" variant="success" icon="fa-edit" onClick={() => editRecord(record.id)}>Edit</Button>
                               )}
                               {hasPermission('stock_check', 'delete') && (
-                                <button
-                                  onClick={() => deleteRecord(record.id)}
-                                  style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    color: 'white',
-                                    fontSize: '11px',
-                                    cursor: 'pointer',
-                                    background: '#ef4444',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    minHeight: '36px',
-                                    transition: 'all 0.2s'
-                                  }}
-                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
-                                >
-                                  <i className="fas fa-trash"></i> Delete
-                                </button>
+                                <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteRecord(record.id)}>Delete</Button>
                               )}
                               {hasPermission('stock_check', 'view') && (
-                                <button
-                                  onClick={() => printRecord(record.id)}
-                                  style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    color: 'white',
-                                    fontSize: '11px',
-                                    cursor: 'pointer',
-                                    background: '#8b5cf6',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    minHeight: '36px',
-                                    transition: 'all 0.2s'
-                                  }}
-                                  onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-                                  onMouseLeave={(e) => e.target.style.opacity = '1'}
-                                >
-                                  <i className="fas fa-file-pdf"></i> PDF
-                                </button>
+                                <Button size="sm" variant="purple" icon="fa-file-pdf" onClick={() => printRecord(record.id)}>PDF</Button>
                               )}
                             </div>
-                          </td>
-                        </tr>
+                          </Td>
+                        </Tr>
                       );
                     })}
                   </tbody>
-                </table>
-                
-                {/* Pagination Controls */}
-                {totalPages > 1 && (
-                  <div className="mt-5 pt-4 border-t border-gray-100 flex flex-col items-center gap-2">
-                    <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
-                    <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+                </Table>
+              </div>
+
+              {/* Mobile cards */}
+              <div className="lg:hidden divide-y divide-gray-100">
+                {paginatedRecords.map((record, index) => {
+                  const categoryTotals = getRecordCategoryTotals(record);
+                  const recordTotal = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
+                  const serialNumber = startIndex + index + 1;
+                  const nonZeroCategories = categoryOrder.filter(cat => categoryTotals[cat] > 0);
+                  return (
+                    <div key={record.id} id={`record-${record.id}`} className="p-4 space-y-3">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <span className="text-xs text-gray-400">#{serialNumber}</span>
+                          <h5 className="font-bold text-gray-800">{formatDate(record.check_date)}</h5>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-xs text-gray-400 block">Total</span>
+                          <span className="font-bold text-primary text-lg">{recordTotal}</span>
+                        </div>
+                      </div>
+                      {nonZeroCategories.length > 0 && (
+                        <div className="grid grid-cols-3 gap-1.5 text-xs">
+                          {nonZeroCategories.map(cat => (
+                            <div key={cat} className="bg-gray-50 rounded-lg p-1.5 text-center">
+                              <div className="text-gray-400 truncate">{cat === 'RTD' ? 'RTD' : cat}</div>
+                              <div className="font-bold text-gray-700">{categoryTotals[cat]}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {hasPermission('stock_check', 'view') && (
+                          <Button size="sm" variant="info" icon="fa-eye" onClick={() => viewRecord(record.id)} className="flex-1">View</Button>
+                        )}
+                        {hasPermission('stock_check', 'edit') && (
+                          <Button size="sm" variant="success" icon="fa-edit" onClick={() => editRecord(record.id)} className="flex-1">Edit</Button>
+                        )}
+                        {hasPermission('stock_check', 'delete') && (
+                          <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteRecord(record.id)} className="flex-1">Delete</Button>
+                        )}
+                        {hasPermission('stock_check', 'view') && (
+                          <Button size="sm" variant="purple" icon="fa-file-pdf" onClick={() => printRecord(record.id)} className="flex-1">PDF</Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div className="mt-1 pt-4 pb-4 sm:pb-6 border-t border-gray-100 flex flex-col items-center gap-2">
+                  <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
+                  <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
+                </div>
+              )}
+            </>
+          )}
+        </Card>
       </div>
-      </>
     );
   }
 
@@ -1418,7 +1316,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   });
 
   return (
-    <>
+    <div className="max-w-[99%] mx-auto px-2 sm:px-4 animate-slide-in">
       <style>{`
         /* Hide number input spinners */
         input[type="number"]::-webkit-outer-spin-button,
@@ -1431,222 +1329,184 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         }
         /* Excel-like input styling */
         .excel-input {
-          border: 1px solid #d1d5db !important;
-          border-radius: 2px !important;
-          padding: 6px 8px !important;
+          border: 1px solid #e2e8f0 !important;
+          border-radius: 8px !important;
+          padding: 6px 10px !important;
           font-size: 13px !important;
           background: #ffffff !important;
-          transition: all 0.15s ease !important;
+          transition: all 0.2s ease !important;
         }
         .excel-input:focus {
           border-color: #4361ee !important;
-          box-shadow: 0 0 0 2px rgba(67, 97, 238, 0.1) !important;
+          box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.15) !important;
           outline: none !important;
         }
-        .excel-input:hover:not(:focus) {
-          border-color: #9ca3af !important;
+        .excel-input:hover:not(:focus):not(:disabled) {
+          border-color: #cbd5e1 !important;
+        }
+        /* Custom scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+          height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #cbd5e1;
+          border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #94a3b8;
+        }
+        @keyframes pulse-slow {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.85; }
+        }
+        .animate-pulse-slow {
+          animation: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
       `}</style>
-      <div style={{
-        minHeight: '100vh',
-        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%)',
-        padding: '24px',
-        fontFamily: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial'
-      }}>
-      <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-        {/* Header */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}>
+
+      {/* Header */}
+      <div className="bg-white/60 backdrop-blur-md rounded-2xl p-5 sm:p-6 mb-6 shadow-sm border border-slate-200/50 flex flex-col md:flex-row md:items-center justify-between gap-5 transition-all">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
+            <i className="fas fa-boxes text-lg"></i>
+          </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: '24px', color: '#1e293b' }}>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-800 flex items-center gap-2">
               {isViewMode ? 'View Stock Check' : 'Stock Check'}
+              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${isViewMode ? 'bg-indigo-50 text-indigo-600 border border-indigo-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
+                {isViewMode ? 'Read Only' : 'Active Check'}
+              </span>
             </h1>
-            <p style={{ margin: '6px 0 0 0', color: '#7b8aa3', fontSize: '12px' }}>
-              {isViewMode ? 'Viewing saved stock check data' : 'Count bottles for each category and brand'}
+            <p className="text-xs text-slate-500 mt-1">
+              {isViewMode ? 'Viewing saved historical stock check data' : 'Count and record bottle balances for each category and brand'}
             </p>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: '#1e293b' }}>
-              Stock Date
+        </div>
+
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-4">
+          <div className="flex flex-col gap-1 min-w-[180px]">
+            <label htmlFor="stock-check-date" className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+              <i className="far fa-calendar text-[11px]"></i> Stock Check Date
             </label>
             <input
+              id="stock-check-date"
               type="date"
               value={checkDate}
               onChange={(e) => setCheckDate(e.target.value)}
               disabled={isViewMode}
-              style={{
-                padding: '8px 10px',
-                borderRadius: '8px',
-                border: '1px solid #e5e7eb',
-                outline: 'none',
-                fontSize: '14px',
-                minWidth: '180px'
-              }}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-100 transition-all font-semibold text-slate-700 shadow-sm"
             />
             {previousRecordDate && (
-              <span style={{ fontSize: '11px', color: '#64748b' }}>
-                Carry-forward source: {previousRecordDate}
+              <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1 mt-0.5">
+                <i className="fas fa-history"></i> Carry-forward: {previousRecordDate}
               </span>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+
+          <div className="flex gap-2 items-center w-full sm:w-auto mt-2 sm:mt-0">
             {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
-              <button
+              <button 
                 onClick={saveStockCheck}
-                style={{
-                  background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '10px 16px',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '14px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
-                  transition: 'all 0.3s ease'
-                }}
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
               >
                 <i className="fas fa-save"></i> Save Stock Check
               </button>
             )}
-            <button
+            <button 
               onClick={showRecordsList}
-              style={{
-                background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
-                color: '#fff',
-                border: 'none',
-                padding: '10px 16px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: '14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 8px 20px rgba(67,97,238,0.12)',
-                transition: 'all 0.3s ease'
-              }}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-semibold hover:bg-slate-50 hover:border-slate-300 active:bg-slate-100 transition-all duration-150 shadow-sm"
             >
               <i className="fas fa-arrow-left"></i> Back to List
             </button>
           </div>
         </div>
+      </div>
 
-        {needsSetup && (
-          <div style={{
-            background: '#fff8e1',
-            border: '1px solid #facc15',
-            borderRadius: '10px',
-            padding: '12px 16px',
-            marginBottom: '12px',
-            color: '#92400e',
-            fontSize: '13px'
-          }}>
-            <strong>Setup required:</strong> Please add brands for{' '}
-            {missingCategoryIds
-              .map(id => categories.find(cat => cat.id === id)?.name || id)
-              .join(', ')}{' '}
-            before saving. Use the <em>+ Add Brand</em> button under each category.
+      {needsSetup && (
+        <div className="bg-amber-50/80 backdrop-blur-sm border border-amber-200 rounded-xl px-4 py-3.5 mb-5 text-amber-900 text-sm shadow-sm shadow-amber-100 flex items-center gap-3 animate-pulse-slow">
+          <div className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center shrink-0 text-amber-600">
+            <i className="fas fa-exclamation-triangle text-sm"></i>
           </div>
-        )}
+          <div>
+            <strong className="font-semibold">Setup required:</strong> Please add brands for{' '}
+            <span className="font-bold text-amber-950 underline decoration-amber-400 decoration-2">
+              {missingCategoryIds
+                .map(id => categories.find(cat => Number(cat.id) === Number(id))?.name || id)
+                .join(', ')}
+            </span>{' '}
+            before saving. Use the <em className="not-italic font-semibold text-amber-700 bg-amber-100/50 px-1.5 py-0.5 rounded border border-amber-200">+ Add Brand</em> button under each category.
+          </div>
+        </div>
+      )}
 
-        {/* Category Tabs */}
-        <div style={{
-          display: 'flex',
-          gap: '8px',
-          padding: '8px 4px',
-          overflowX: 'auto',
-          width: '100%',
-          margin: '12px 0 16px 0',
-          WebkitOverflowScrolling: 'touch'
-        }}>
-          {categories.map((category) => (
+      {/* Category Tabs */}
+      <div className="bg-slate-100/80 backdrop-blur-sm rounded-2xl p-2 mb-6 border border-slate-200/50 flex gap-2 overflow-x-auto w-full shadow-inner custom-scrollbar" style={{ WebkitOverflowScrolling: 'touch' }}>
+        {categories.map((category) => {
+          const isActive = activeCategory === category.id;
+          const brandCount = currentStockState[category.name]?.length || 0;
+          return (
             <button
               key={category.id}
               onClick={() => setActiveCategory(category.id)}
-              style={{
-                whiteSpace: 'nowrap',
-                background: activeCategory === category.id 
-                  ? 'linear-gradient(90deg, #4cc9f0, #4361ee)' 
-                  : '#ffffff',
-                padding: '8px 12px',
-                borderRadius: '999px',
-                cursor: 'pointer',
-                boxShadow: activeCategory === category.id
-                  ? '0 8px 22px rgba(67,97,238,0.16)'
-                  : '0 2px 6px rgba(0,0,0,0.08)',
-                fontWeight: 600,
-                color: activeCategory === category.id ? '#fff' : '#333',
-                border: '2px solid transparent',
-                transition: 'all 0.16s ease',
-                flex: '0 0 auto'
-              }}
+              className={`whitespace-nowrap px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm border transition-all duration-200 shrink-0 flex items-center gap-2 ${
+                isActive
+                  ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20 border-transparent hover:shadow-lg'
+                  : 'bg-white/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
+              }`}
             >
-              {category.name === 'RTD' ? 'RTD (breezer)' : category.name}
+              <span>{category.name === 'RTD' ? 'RTD (breezer)' : category.name}</span>
+              <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                isActive 
+                  ? 'bg-white/20 text-white' 
+                  : brandCount > 0 
+                    ? 'bg-primary/10 text-primary' 
+                    : 'bg-slate-200 text-slate-400'
+              }`}>
+                {brandCount}
+              </span>
             </button>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
-        {/* Main Card */}
-        <div style={{
-          background: '#ffffff',
-          borderRadius: '12px',
-          padding: '16px',
-          boxShadow: '0 10px 30px rgba(0,0,0,0.08)'
-        }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: '10px',
-            marginBottom: '12px',
-            flexWrap: 'wrap'
-          }}>
-            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#222' }}>
+      {/* Main Card */}
+      <Card className="shadow-lg border border-slate-200/60 rounded-2xl overflow-hidden bg-white">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-slate-100">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-800">
               {activeCategoryName === 'RTD' ? 'RTD (breezer)' : (activeCategoryName || 'Module')}
             </h2>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="text-xs px-2.5 py-0.5 bg-slate-100 text-slate-500 rounded-md font-bold font-mono">
+              {filteredBrands.length} {filteredBrands.length === 1 ? 'brand' : 'brands'}
+            </span>
+          </div>
+          
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 sm:flex-none">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <i className="fas fa-search text-slate-400 text-xs"></i>
+              </span>
               <input
+                id="stock-brand-search"
                 type="text"
-                placeholder="Search brand name..."
+                placeholder="Search brand..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #e5e7eb',
-                  outline: 'none',
-                  minWidth: '160px',
-                  boxShadow: 'inset 0 1px 0 rgba(0,0,0,0.02)',
-                  fontSize: '13px',
-                  minHeight: '40px'
-                }}
+                className="w-full sm:w-auto pl-9 pr-3 py-2 rounded-xl border border-slate-200 outline-none text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm font-medium"
               />
+            </div>
+            
+            <div className="relative flex-1 sm:flex-none">
               <select
+                id="stock-ml-filter"
                 value={mlFilter}
                 onChange={(e) => setMlFilter(e.target.value)}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #e5e7eb',
-                  outline: 'none',
-                  minWidth: '110px',
-                  fontSize: '13px',
-                  backgroundColor: '#ffffff',
-                  cursor: 'pointer',
-                  minHeight: '40px'
-                }}
+                className="w-full sm:w-auto pl-3 pr-8 py-2 rounded-xl border border-slate-200 outline-none text-sm bg-white cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
               >
-                <option value="">All ML/LTR</option>
+                <option value="">All Sizes</option>
                 <option value="180ml">180ml</option>
                 <option value="375ml">375ml</option>
                 <option value="500ml">500ml</option>
@@ -1654,63 +1514,63 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 <option value="1000ml">1000ml</option>
                 <option value="1ltr">1LTR</option>
               </select>
-              {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
-                <button
-                  onClick={() => setShowAddBrandModal(true)}
-                  style={{
-                    background: 'linear-gradient(90deg, #4361ee, #3f37c9)',
-                    color: '#fff',
-                    border: 'none',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontWeight: 700,
-                    boxShadow: '0 8px 20px rgba(67,97,238,0.18)',
-                    transition: 'all 0.2s ease'
-                  }}
-                >
-                  <i className="fas fa-plus"></i> Add Brand
-                </button>
-              )}
+              <span className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                <i className="fas fa-chevron-down text-slate-400 text-[10px]"></i>
+              </span>
             </div>
-          </div>
 
-          {/* Brand Table */}
-          <div 
-            style={{ maxHeight: '58vh', overflow: 'auto', paddingRight: '4px', WebkitOverflowScrolling: 'touch' }}
-            onWheel={handleWheel}
-          >
-            {templateLoading ? (
-              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-                Loading template...
-              </div>
-            ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', width: '60px' }}>S.No</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', minWidth: '350px', width: '35%', wordWrap: 'break-word', whiteSpace: 'normal' }}>Brand Name</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>ML/LTR</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Opening Balance</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Purchase (Receipt)</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Total</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Sales</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Closing Balance</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Selling Price</th>
-                  <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Sales Income</th>
-                  {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
-                    <th style={{ position: 'sticky', top: 0, background: '#f8fafc', zIndex: 10, padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef' }}>Actions</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
+            {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+              <button 
+                onClick={() => setShowAddBrandModal(true)}
+                className="flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary-dark text-white rounded-xl text-sm font-semibold hover:shadow-md transition-all duration-150 shrink-0"
+              >
+                <i className="fas fa-plus text-xs"></i> Add Brand
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Brand Table */}
+        <div
+          className="overflow-auto pr-1 border border-slate-100 rounded-xl"
+          style={{ maxHeight: '64vh', WebkitOverflowScrolling: 'touch' }}
+          onWheel={handleWheel}
+        >
+          {templateLoading ? (
+            <div className="text-center py-12 text-slate-500 font-medium flex flex-col items-center gap-3">
+              <i className="fas fa-spinner fa-spin text-2xl text-primary"></i>
+              <span>Loading category templates...</span>
+            </div>
+          ) : (
+          <table className="w-full border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200">
+              <tr>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[60px]">S.No</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-left border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider min-w-[320px] w-[35%] break-words">Brand Name</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[100px]">ML/LTR</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Opening</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Purchase</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[100px]">Total</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[100px]">Sales</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Closing</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Selling Price</th>
+                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[140px]">Sales Income</th>
+                {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                  <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[80px]">Actions</th>
+                )}
+              </tr>
+            </thead>
+              <tbody className="divide-y divide-slate-100">
                 {filteredBrands.length === 0 ? (
                   <tr>
                     <td
                       colSpan={(10 + ((!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) ? 1 : 0))}
-                      style={{ textAlign: 'center', padding: '32px', color: '#777', fontSize: '12px' }}
+                      className="text-center py-12 text-slate-400 text-sm font-medium"
                     >
-                      {searchTerm ? 'No brands match your search.' : 'No brands found. Use + Add Brand to add.'}
+                      <div className="flex flex-col items-center gap-2">
+                        <i className="fas fa-clipboard-list text-2xl text-slate-300"></i>
+                        <span>{searchTerm ? 'No brands match your search.' : 'No brands found. Use "+ Add Brand" to setup products.'}</span>
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -1726,258 +1586,212 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     const isBrandFromModal = !!(brand.brandId || brand.id); // Brand selected from modal
                     const isReadOnly = isViewMode || isBrandFromModal;
                     const actualIdx = originalIdx >= 0 ? originalIdx : idx; // Use original index if found, otherwise use filtered index
-                    
+
                     return (
-                    <tr key={idx} style={isHighlighted ? { backgroundColor: '#fef3c7' } : {}}>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>{idx + 1}</td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', wordWrap: 'break-word', whiteSpace: 'normal', maxWidth: '350px' }}>
-                        <input
-                          type="text"
-                          value={brand.name || ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'name', e.target.value)}
-                          readOnly={isReadOnly}
-                          className={!isReadOnly ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isReadOnly ? '10px 12px' : '6px 8px',
-                            border: isReadOnly ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isReadOnly ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isReadOnly ? '#f9fafb' : 'white',
-                            color: isReadOnly ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            cursor: isReadOnly ? 'not-allowed' : 'text',
-                            wordWrap: 'break-word',
-                            whiteSpace: 'normal'
-                          }}
-                          onFocus={!isReadOnly ? handleInputFocus : undefined}
-                          onBlur={!isReadOnly ? handleInputBlur : undefined}
-                          onKeyDown={!isReadOnly ? (e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'name', 'size') : undefined}
-                          onWheel={(e) => e.preventDefault()}
-                        />
+                    <tr key={idx} className={`hover:bg-slate-50/70 transition-colors ${isHighlighted ? 'bg-amber-50/80 hover:bg-amber-100/80' : ''}`}>
+                      {/* S.No */}
+                      <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm">
+                        <div className="inline-flex justify-center items-center w-6 h-6 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-500 font-mono">
+                          {idx + 1}
+                        </div>
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="text"
-                          value={brand.size || ''}
-                          onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'size', e.target.value)}
-                          readOnly={isReadOnly}
-                          className={!isReadOnly ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isReadOnly ? '10px 12px' : '6px 8px',
-                            border: isReadOnly ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isReadOnly ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isReadOnly ? '#f9fafb' : 'white',
-                            color: isReadOnly ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            cursor: isReadOnly ? 'not-allowed' : 'text'
-                          }}
-                          onFocus={!isReadOnly ? handleInputFocus : undefined}
-                          onBlur={!isReadOnly ? handleInputBlur : undefined}
-                          onKeyDown={!isReadOnly ? (e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'size', 'openingBalance') : undefined}
-                          onWheel={(e) => e.preventDefault()}
-                        />
+
+                      {/* Brand Name */}
+                      <td className="px-4 py-3.5 text-left border-b border-slate-100 text-sm max-w-[450px] break-words whitespace-normal">
+                        {isReadOnly ? (
+                          <div className="font-semibold text-slate-800 text-sm max-w-[380px] break-words leading-tight py-1">
+                            {brand.name}
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            value={brand.name || ''}
+                            onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'name', e.target.value)}
+                            className="w-full excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 focus:outline-none focus:border-primary text-sm font-semibold"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'name', 'size')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
-                            } else {
-                              const parsed = parseInt(val, 10);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, actualIdx, 'openingBalance', parsed);
+
+                      {/* ML/LTR Size */}
+                      <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm">
+                        {isReadOnly ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-600 border border-indigo-100 font-mono whitespace-nowrap">
+                            {brand.size || '750ml'}
+                          </span>
+                        ) : (
+                          <input
+                            type="text"
+                            value={brand.size || ''}
+                            onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'size', e.target.value)}
+                            className="w-16 text-center excel-input text-gray-900 border border-slate-200 rounded-lg py-1.5 px-2 focus:outline-none focus:border-primary text-xs font-bold font-mono"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'size', 'openingBalance')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </td>
+
+                      {/* Opening Balance */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm">
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono pr-2.5">
+                            {brand.openingBalance || 0}
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'openingBalance', parsed);
+                                }
                               }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'openingBalance', 'purchase')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
+                            }}
+                            placeholder="0"
+                            className="w-24 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'openingBalance', 'purchase')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
-                            } else {
-                              const parsed = parseInt(val, 10);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, actualIdx, 'purchase', parsed);
+
+                      {/* Purchase */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm">
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono pr-2.5">
+                            {brand.purchase || 0}
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'purchase', parsed);
+                                }
                               }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'purchase', 'sales')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
+                            }}
+                            placeholder="0"
+                            className="w-24 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'purchase', 'sales')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
+
+                      {/* Total */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm text-slate-800 font-bold font-mono pr-2.5">
                         {brand.total ?? 0}
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <div style={{ width: '100%', padding: isViewMode ? '10px 12px' : '6px 8px', border: '1px solid #e5e7eb', borderRadius: '8px', backgroundColor: '#f9fafb', color: '#111827', fontSize: '13px', textAlign: 'right' }}>
+
+                      {/* Sales */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm">
+                        <div className="text-right font-semibold text-slate-700 font-mono pr-2.5">
                           {brand.sales ?? 0}
                         </div>
                       </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '' || val === '-') {
-                              updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
-                            } else {
-                              const parsed = parseInt(val, 10);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, actualIdx, 'closingBalance', parsed);
+
+                      {/* Closing Balance */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm">
+                        {isViewMode ? (
+                          <div className="inline-flex items-center justify-end font-bold text-slate-900 font-mono bg-slate-100/60 px-2.5 py-1 rounded-lg border border-slate-200/50">
+                            {brand.closingBalance || 0}
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'closingBalance', parsed);
+                                }
                               }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'closingBalance', 'sellingPrice')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
-                      </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '') {
-                              updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
-                            } else {
-                              const parsed = parseFloat(val);
-                              if (!Number.isNaN(parsed) && parsed >= 0) {
-                                updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', parsed);
-                              }
-                            }
-                          }}
-                          readOnly={isViewMode}
-                          placeholder=""
-                          className={!isViewMode ? 'excel-input' : ''}
-                          style={{
-                            width: '100%',
-                            padding: isViewMode ? '10px 12px' : '6px 8px',
-                            border: isViewMode ? '1px solid #e5e7eb' : '1px solid #d1d5db',
-                            borderRadius: isViewMode ? '8px' : '2px',
-                            outline: 'none',
-                            fontSize: '13px',
-                            backgroundColor: isViewMode ? '#f9fafb' : 'white',
-                            color: isViewMode ? '#6b7280' : '#111827',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                            WebkitAppearance: 'none',
-                            MozAppearance: 'textfield',
-                            textAlign: 'right'
-                          }}
-                          onFocus={handleInputFocus}
-                          onBlur={handleInputBlur}
-                          onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'sellingPrice')}
-                          onWheel={(e) => e.preventDefault()}
-                        />
-                      </td>
-                      <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px', color: '#0f172a', fontWeight: 600 }}>
-                        {brand.salesIncome ?? 0}
-                      </td>
-                      {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
-                        <td style={{ padding: '12px 15px', textAlign: 'left', borderBottom: '1px solid #e6e9ef', fontSize: '14px' }}>
-                          <button
-                            onClick={() => removeBrand(activeCategoryName, actualIdx)}
-                            style={{
-                              padding: '8px 12px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              color: 'white',
-                              fontSize: '11px',
-                              cursor: 'pointer',
-                              background: '#ef4444',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              minHeight: '36px',
-                              transition: 'all 0.2s'
                             }}
-                            onMouseEnter={(e) => e.target.style.opacity = '0.9'}
-                            onMouseLeave={(e) => e.target.style.opacity = '1'}
+                            placeholder="0"
+                            className="w-24 text-right excel-input text-gray-900 border-2 border-indigo-200 bg-indigo-50/20 focus:bg-white rounded-lg py-2 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'closingBalance', 'sellingPrice')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </td>
+
+                      {/* Selling Price */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm">
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono pr-2.5">
+                            ₹{(brand.sellingPrice || 0).toFixed(2)}
+                          </div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
+                              } else {
+                                const parsed = parseFloat(val);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', parsed);
+                                }
+                              }
+                            }}
+                            placeholder="0.00"
+                            className="w-28 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'sellingPrice')}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </td>
+
+                      {/* Sales Income */}
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm text-emerald-600 font-bold font-mono pr-2.5">
+                        ₹{(brand.salesIncome ?? 0).toFixed(2)}
+                      </td>
+
+                      {/* Actions */}
+                      {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                        <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm w-[80px]">
+                          <button 
+                            onClick={() => removeBrand(activeCategoryName, actualIdx)} 
+                            className="w-8 h-8 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white flex items-center justify-center transition-all duration-150 border border-rose-100 hover:border-transparent shadow-sm mx-auto"
+                            aria-label="Remove brand"
+                            title="Remove Brand"
                           >
-                            <i className="fas fa-trash"></i>
+                            <i className="fas fa-trash text-xs" aria-hidden="true"></i>
                           </button>
                         </td>
                       )}
@@ -1990,43 +1804,37 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             )}
           </div>
 
-          {/* Sales Income Total */}
-          <div style={{ textAlign: 'right', marginTop: '8px', fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
-            Total Sales Income: {getCategorySalesIncome(activeCategoryName || '')?.toFixed(2) ?? '0.00'}
-          </div>
-
-          {/* Footer */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginTop: '12px',
-            gap: '12px',
-            flexWrap: 'wrap',
-            paddingTop: '12px',
-            borderTop: '1px solid #e5e7eb'
-          }}>
-            <div style={{ fontSize: '12px', color: '#777' }}>
-              {isViewMode 
-                ? 'Viewing stock check data. Click a tab to view details for each category.'
-                : 'Click a tab to switch module. Use + Add Brand to add editable brand & stock fields for the current module.'}
+          {/* Sales Income Total & Custom Footer */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 pt-5 border-t border-slate-100 bg-slate-50/50 -mx-6 -mb-6 p-6">
+            <div className="text-xs text-slate-500 flex items-center gap-1.5 order-2 sm:order-1">
+              <i className="fas fa-info-circle text-slate-400"></i>
+              <span>
+                {isViewMode
+                  ? 'Viewing saved stock check data. Click any category tab to inspect detail records.'
+                  : 'Totals are calculated in real-time. Navigate tabs to enter quantities for other categories.'}
+              </span>
+            </div>
+            
+            <div className="flex items-center gap-3 order-1 sm:order-2 self-end sm:self-auto bg-white px-4 py-2.5 rounded-xl border border-slate-200/60 shadow-sm shrink-0">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Sales Income:</span>
+              <span className="text-lg font-bold text-emerald-600 font-mono">
+                ₹{getCategorySalesIncome(activeCategoryName || '')?.toFixed(2) ?? '0.00'}
+              </span>
             </div>
           </div>
-        </div>
+      </Card>
 
-        {/* Add Brand Modal */}
-        {showAddBrandModal && (
-          <AddBrandModal
-            isOpen={showAddBrandModal}
-            onClose={() => setShowAddBrandModal(false)}
-            onSuccess={handleBrandsAdded}
-            categoryId={activeCategory}
-            excludeBrandIds={currentBrands.map(b => b.brandId || b.id).filter(Boolean)}
-          />
-        )}
-      </div>
+      {/* Add Brand Modal */}
+      {showAddBrandModal && (
+        <AddBrandModal
+          isOpen={showAddBrandModal}
+          onClose={() => setShowAddBrandModal(false)}
+          onSuccess={handleBrandsAdded}
+          categoryId={activeCategory}
+          excludeBrandIds={currentBrands.map(b => b.brandId || b.id).filter(Boolean)}
+        />
+      )}
     </div>
-    </>
   );
 };
 

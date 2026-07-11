@@ -3,12 +3,17 @@ import api from '../../utils/api';
 import { jsPDF } from 'jspdf';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../context/ConfirmContext';
 import { getErrorMessage, formatRupee, formatDate, parseNum } from '../../utils/errorHandler';
 import Pagination from '../common/Pagination';
+import Card from '../common/Card';
+import Button from '../common/Button';
+import PageHeader from '../common/PageHeader';
 
 const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const { hasPermission } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
 
   // Form state
   const [showForm, setShowForm] = useState(false);
@@ -589,7 +594,13 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this record?')) return;
+    const confirmed = await confirm({
+      title: 'Delete this record?',
+      message: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
 
     try {
       await api.delete(`/daily-business/${id}`);
@@ -892,94 +903,118 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
   const totals = calculateTotals();
   const viewingExpenses = viewingRecord ? buildExpensesFromRecord(viewingRecord) : [];
+  const fieldInputClass = 'w-full px-3 sm:px-4 py-2 sm:py-2.5 text-sm rounded-xl border border-slate-200 bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary hover:border-slate-300 transition-all font-semibold text-slate-800 placeholder:text-slate-400 placeholder:font-normal';
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3 md:px-4 py-2 sm:py-3">
       {/* Header */}
-      <div className="mb-6 md:mb-8">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-          <div className="flex-1">
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold bg-gradient-to-r from-[#0f2b57] to-[#4361ee] bg-clip-text text-transparent mb-2">
-              Daily Business Tracker
-            </h1>
-            <p className="text-[#7b8aa3] text-sm md:text-base">Track your daily income and expenses with advanced analytics</p>
-          </div>
-          {!showForm && hasPermission('daily_business', 'create') && (
-            <button
-              onClick={() => {
-                // Set default date to next consecutive date when opening form
-                if (latestDate) {
-                  const nextDate = new Date(latestDate);
-                  nextDate.setDate(nextDate.getDate() + 1);
-                  setFormData(prev => ({
-                    ...prev,
-                    business_date: nextDate.toISOString().split('T')[0]
-                  }));
-                }
-                setShowForm(true);
-              }}
-              className="w-full sm:w-auto px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-xs sm:text-sm font-bold rounded-md sm:rounded-lg shadow-md hover:shadow-lg transition-all duration-300 hover:-translate-y-0.5 flex items-center justify-center gap-1.5 sm:gap-2 btn-hover-lift whitespace-nowrap"
-            >
-              <i className="fas fa-plus text-xs sm:text-sm"></i> <span>New Entry</span>
-            </button>
-          )}
-        </div>
+      <PageHeader
+        icon="fa-business-time"
+        title="Daily Business Tracker"
+        subtitle="Track your daily income and expenses with advanced analytics"
+        actions={!showForm && hasPermission('daily_business', 'create') && (
+          <Button
+            fullWidth
+            className="sm:w-auto"
+            icon="fa-plus"
+            onClick={() => {
+              // Set default date to next consecutive date when opening form
+              if (latestDate) {
+                const nextDate = new Date(latestDate);
+                nextDate.setDate(nextDate.getDate() + 1);
+                setFormData(prev => ({
+                  ...prev,
+                  business_date: nextDate.toISOString().split('T')[0]
+                }));
+              }
+              setShowForm(true);
+            }}
+          >
+            New Entry
+          </Button>
+        )}
+      />
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 md:gap-5 lg:gap-6 mb-4 sm:mb-6 md:mb-8">
-          <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-            <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
-              <i className="fas fa-arrow-up text-[10px] sm:text-xs md:text-base"></i> <span className="hidden sm:inline">Total </span>Income
-            </h3>
-            <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#1b8a50]">{formatRupee(summary.totalIncome)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Business income (without opening balance)</div>
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 md:mb-8">
+        <Card hover className="relative overflow-hidden border-l-4 border-l-emerald-500 bg-white/70 backdrop-blur-sm p-4 sm:p-5">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Income</p>
+              <h3 className="text-base sm:text-lg md:text-xl font-bold text-emerald-600 mt-1">{formatRupee(summary.totalIncome)}</h3>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-500 shrink-0">
+              <i className="fas fa-arrow-trend-up text-xs"></i>
+            </div>
           </div>
-          <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-            <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
-              <i className="fas fa-arrow-down text-[10px] sm:text-xs md:text-base"></i> <span className="hidden sm:inline">Total </span>Expenses
-            </h3>
-            <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#d94343]">{formatRupee(summary.totalExpenses)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">All business expenses</div>
+          <p className="text-[9px] text-slate-400 mt-2 font-medium hidden sm:block">Excludes opening balance</p>
+        </Card>
+
+        <Card hover className="relative overflow-hidden border-l-4 border-l-rose-500 bg-white/70 backdrop-blur-sm p-4 sm:p-5">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Expenses</p>
+              <h3 className="text-base sm:text-lg md:text-xl font-bold text-rose-600 mt-1">{formatRupee(summary.totalExpenses)}</h3>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-rose-50 flex items-center justify-center text-rose-500 shrink-0">
+              <i className="fas fa-arrow-trend-down text-xs"></i>
+            </div>
           </div>
-          <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-            <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
-              <i className="fas fa-chart-line text-[10px] sm:text-xs md:text-base"></i> Net Profit
-            </h3>
-            <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#1f6df2]">{formatRupee(summary.netProfit)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Business income minus expenses</div>
+          <p className="text-[9px] text-slate-400 mt-2 font-medium hidden sm:block">All recorded expenses</p>
+        </Card>
+
+        <Card hover className="relative overflow-hidden border-l-4 border-l-blue-500 bg-white/70 backdrop-blur-sm p-4 sm:p-5">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Net Profit</p>
+              <h3 className="text-base sm:text-lg md:text-xl font-bold text-blue-600 mt-1">{formatRupee(summary.netProfit)}</h3>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-blue-500 shrink-0">
+              <i className="fas fa-chart-line text-xs"></i>
+            </div>
           </div>
-          <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-5 shadow-md sm:shadow-lg hover:shadow-xl transition-all hover:-translate-y-1">
-            <h3 className="text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1 sm:gap-2">
-              <i className="fas fa-wallet text-[10px] sm:text-xs md:text-base"></i> <span className="hidden sm:inline">Closing </span>Balance
-            </h3>
-            <div className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#6b46c1]">{formatRupee(summary.closingBalance)}</div>
-            <div className="text-[9px] sm:text-xs text-[#7b8aa3] mt-1 sm:mt-2 hidden sm:block">Final balance after transactions</div>
+          <p className="text-[9px] text-slate-400 mt-2 font-medium hidden sm:block">Income minus expenses</p>
+        </Card>
+
+        <Card hover className="relative overflow-hidden border-l-4 border-l-indigo-500 bg-white/70 backdrop-blur-sm p-4 sm:p-5">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider">Closing Balance</p>
+              <h3 className="text-base sm:text-lg md:text-xl font-bold text-indigo-600 mt-1">{formatRupee(summary.closingBalance)}</h3>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-500 shrink-0">
+              <i className="fas fa-wallet text-xs"></i>
+            </div>
           </div>
-        </div>
+          <p className="text-[9px] text-slate-400 mt-2 font-medium hidden sm:block">Final cash in store</p>
+        </Card>
       </div>
 
       {/* Business Form */}
       {showForm && (hasPermission('daily_business', 'create') || hasPermission('daily_business', 'edit')) && (
-        <div className="bg-white rounded-lg sm:rounded-xl md:rounded-2xl p-3 sm:p-4 md:p-6 lg:p-8 shadow-md sm:shadow-lg mb-4 sm:mb-6 md:mb-8">
-          <div className="flex justify-between items-center mb-3 sm:mb-4 md:mb-6">
-            <h4 className="text-base sm:text-lg md:text-xl font-semibold text-[#0f2b57] flex items-center gap-2">
-              <i className="fas fa-edit text-sm sm:text-base"></i>
+        <Card padding="none" className="!rounded-2xl sm:!rounded-3xl p-4 sm:p-6 md:p-8 mb-4 sm:mb-6 md:mb-8 slide-in">
+          <div className="flex justify-between items-center mb-4 sm:mb-6">
+            <h4 className="text-lg sm:text-xl md:text-2xl font-bold gradient-text flex items-center gap-2 sm:gap-3">
+              <span className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shrink-0 shadow-md shadow-primary/20">
+                <i className="fas fa-edit text-white text-sm sm:text-base" aria-hidden="true"></i>
+              </span>
               <span>{editingRecord ? 'Edit Daily Business Entry' : 'Daily Business Entry'}</span>
             </h4>
             <button
               onClick={resetForm}
-              className="text-gray-500 hover:text-gray-700 text-lg sm:text-xl w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center rounded-lg hover:bg-gray-100 transition-colors"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 transition-all duration-300 flex items-center justify-center btn-hover-scale shrink-0"
+              aria-label="Close form"
             >
-              <i className="fas fa-times text-sm sm:text-base"></i>
+              <i className="fas fa-times text-sm" aria-hidden="true"></i>
             </button>
           </div>
 
           <form onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 md:gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 md:gap-6">
               {/* Date Field */}
-              <div className="lg:col-span-2">
-                <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-1.5 flex items-center gap-1">
-                  <i className="fas fa-calendar-alt text-[9px] sm:text-[10px]"></i> <span>Entry Date</span>
+              <div className="lg:col-span-2 bg-gradient-to-r from-primary/5 to-accent/5 border border-primary/10 rounded-2xl p-3 sm:p-4">
+                <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1.5 sm:mb-2 flex items-center gap-1.5">
+                  <i className="fas fa-calendar-alt text-primary text-xs"></i> <span>Entry Date</span>
                 </label>
                 <input
                   type="date"
@@ -998,29 +1033,32 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     return nextDate.toISOString().split('T')[0];
                   })() : undefined}
                   required
-                  className={`w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] ${editingRecord ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]`}
+                  className={`w-full sm:max-w-xs px-3 sm:px-4 py-2 sm:py-2.5 text-sm rounded-xl border border-slate-200 shadow-sm ${editingRecord ? 'bg-slate-100 cursor-not-allowed text-slate-500' : 'bg-white'} focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary transition-all font-semibold text-slate-800`}
                 />
                 {!editingRecord && latestDate && (() => {
                   const nextDate = new Date(latestDate);
                   nextDate.setDate(nextDate.getDate() + 1);
                   return (
-                    <p className="text-[10px] sm:text-xs text-[#7b8aa3] mt-1">
-                      <i className="fas fa-info-circle text-[9px] sm:text-[10px]"></i> Dates must be consecutive. Last entry: {new Date(latestDate).toLocaleDateString()}. Next date: {nextDate.toLocaleDateString()}
+                    <p className="text-xs text-slate-500 mt-2 flex items-center gap-1.5">
+                      <i className="fas fa-info-circle text-primary/70"></i> Dates must be consecutive. Last entry: {new Date(latestDate).toLocaleDateString()}. Next date: {nextDate.toLocaleDateString()}
                     </p>
                   );
                 })()}
               </div>
 
               {/* Income Section */}
-              <div>
-                <div className="border-l-4 border-[#10b981] bg-[#f0fdf4] rounded-lg sm:rounded-xl p-3 sm:p-4 md:p-5 mb-3 sm:mb-4">
-                  <h5 className="text-sm sm:text-base font-semibold text-[#10b981] mb-3 sm:mb-4 flex items-center gap-1.5 sm:gap-2">
-                    <i className="fas fa-money-bill-wave text-xs sm:text-sm"></i> Business Income
+              <div className="space-y-3 sm:space-y-4">
+                <div className="bg-gradient-to-br from-emerald-50 to-white border border-emerald-100 rounded-2xl p-4 sm:p-5 md:p-6 shadow-sm">
+                  <h5 className="text-sm sm:text-base font-bold text-emerald-700 mb-4 flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-600 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
+                      <i className="fas fa-money-bill-wave text-white text-xs sm:text-sm"></i>
+                    </span>
+                    Business Income
                   </h5>
                   <div className="space-y-3 sm:space-y-4">
                     <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-wallet text-[9px] sm:text-[10px]"></i> <span>Opening balance (cash available in store)</span>
+                      <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                        <i className="fas fa-wallet text-emerald-500 text-xs"></i> <span>Opening balance (cash available in store)</span>
                       </label>
                       <input
                         type="number"
@@ -1033,26 +1071,26 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         step="0.01"
                         placeholder="0.00"
                         readOnly={!!editingRecord || openingBalanceMeta.autoApplied}
-                        className={`w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] ${(editingRecord || openingBalanceMeta.autoApplied) ? 'bg-gray-100 cursor-not-allowed' : 'bg-[#fbfdff]'} focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]`}
+                        className={`${fieldInputClass} ${(editingRecord || openingBalanceMeta.autoApplied) ? '!bg-slate-100 !text-slate-500 cursor-not-allowed' : ''}`}
                       />
                       {openingBalanceMeta.loading && (
-                        <p className="text-[10px] sm:text-xs text-[#7b8aa3] mt-1">Fetching opening balance...</p>
+                        <p className="text-xs text-slate-500 mt-1.5">Fetching opening balance...</p>
                       )}
                       {!openingBalanceMeta.loading && openingBalanceMeta.autoApplied && openingBalanceMeta.sourceDate && (
-                        <p className="text-[10px] sm:text-xs text-[#10b981] mt-1">
+                        <p className="text-xs text-emerald-600 mt-1.5 font-medium">
                           Auto-filled using closing balance from {formatDate(openingBalanceMeta.sourceDate)}
                         </p>
                       )}
                       {!openingBalanceMeta.loading && !openingBalanceMeta.autoApplied && !openingBalanceMeta.error && (
-                        <p className="text-[10px] sm:text-xs text-[#7b8aa3] mt-1">Enter opening balance for the first record.</p>
+                        <p className="text-xs text-slate-400 mt-1.5">Enter opening balance for the first record.</p>
                       )}
                       {openingBalanceMeta.error && (
-                        <p className="text-[10px] sm:text-xs text-red-500 mt-1">{openingBalanceMeta.error}</p>
+                        <p className="text-xs text-red-500 mt-1.5">{openingBalanceMeta.error}</p>
                       )}
                     </div>
                     <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-money-bill text-[9px] sm:text-[10px]"></i> <span>Cash Sales</span>
+                      <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                        <i className="fas fa-money-bill text-emerald-500 text-xs"></i> <span>Cash Sales</span>
                       </label>
                       <input
                         type="number"
@@ -1064,12 +1102,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                        className={fieldInputClass}
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-mobile-alt text-[9px] sm:text-[10px]"></i> <span>GPay Transactions</span>
+                      <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                        <i className="fas fa-mobile-alt text-emerald-500 text-xs"></i> <span>GPay Transactions</span>
                       </label>
                       <input
                         type="number"
@@ -1081,12 +1119,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                        className={fieldInputClass}
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-credit-card text-[9px] sm:text-[10px]"></i> <span>Debit Card Payments</span>
+                      <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                        <i className="fas fa-credit-card text-emerald-500 text-xs"></i> <span>Debit Card Payments</span>
                       </label>
                       <input
                         type="number"
@@ -1098,12 +1136,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                        className={fieldInputClass}
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                        <i className="fas fa-credit-card text-[9px] sm:text-[10px]"></i> <span>Credit Card Payments</span>
+                      <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                        <i className="fas fa-credit-card text-emerald-500 text-xs"></i> <span>Credit Card Payments</span>
                       </label>
                       <input
                         type="number"
@@ -1115,49 +1153,53 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         min="0"
                         step="0.01"
                         placeholder="0.00"
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
+                        className={fieldInputClass}
                       />
                     </div>
                   </div>
                 </div>
-                <div className="bg-gradient-to-b from-[#e9fbf1] to-[#dff7ea] border border-[#1b8a50]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs sm:text-sm font-semibold text-[#1b8a50]">Total Business Income</span>
-                      <span className="text-base sm:text-lg font-bold text-[#1b8a50]">{formatRupee(totals.businessIncome)} <span className="text-xs font-normal text-gray-600">(without opening balance)</span></span>
+                <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-2xl p-4 sm:p-5 shadow-lg shadow-emerald-500/20">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex justify-between items-center gap-3">
+                      <span className="text-xs sm:text-sm font-semibold text-white/90">Total Business Income</span>
+                      <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.businessIncome)}</span>
                     </div>
-                    <div className="flex justify-end items-center">
-                      <span className="text-xs font-normal text-gray-600">{formatRupee(totals.totalIncome)} <span className="text-xs">(with opening balance without expenses)</span></span>
+                    <div className="flex justify-between items-center gap-3 text-[11px] text-white/70">
+                      <span>without opening balance</span>
+                      <span>{formatRupee(totals.totalIncome)} with opening balance</span>
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Expenses Section */}
-              <div>
-                <div className="border-l-4 border-[#ef4444] bg-[#fef2f2] rounded-lg sm:rounded-xl p-3 sm:p-4 md:p-5 mb-3 sm:mb-4">
-                  <h5 className="text-sm sm:text-base font-semibold text-[#ef4444] mb-3 sm:mb-4 flex items-center gap-1.5 sm:gap-2">
-                    <i className="fas fa-receipt text-xs sm:text-sm"></i> Business Expenses
+              <div className="space-y-3 sm:space-y-4">
+                <div className="bg-gradient-to-br from-rose-50 to-white border border-rose-100 rounded-2xl p-4 sm:p-5 md:p-6 shadow-sm">
+                  <h5 className="text-sm sm:text-base font-bold text-rose-700 mb-4 flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-red-600 flex items-center justify-center shadow-md shadow-rose-500/20 shrink-0">
+                      <i className="fas fa-receipt text-white text-xs sm:text-sm"></i>
+                    </span>
+                    Business Expenses
                   </h5>
                   <div className="space-y-3 sm:space-y-4">
                     {expenses.map((expense, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-2 sm:gap-3 items-center">
+                      <div key={idx} className="grid grid-cols-12 gap-2 sm:gap-3 items-start">
                         <div className="col-span-7 sm:col-span-7">
-                          <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                            <i className="fas fa-clipboard-list text-[9px] sm:text-[10px]"></i> <span>Reason</span>
+                          <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                            <i className="fas fa-clipboard-list text-rose-500 text-xs"></i> <span>Reason</span>
                           </label>
-                      <input
-                        type="text"
-                        value={expense.reason}
-                        onChange={(e) => handleExpenseChange(idx, 'reason', e.target.value)}
-                        placeholder="Enter reason"
-                        maxLength={200}
-                        className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee]"
-                      />
+                          <input
+                            type="text"
+                            value={expense.reason}
+                            onChange={(e) => handleExpenseChange(idx, 'reason', e.target.value)}
+                            placeholder="Enter reason"
+                            maxLength={200}
+                            className={fieldInputClass}
+                          />
                         </div>
                         <div className="col-span-5 sm:col-span-4">
-                          <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-0.5 sm:mb-1 flex items-center gap-1">
-                            <i className="fas fa-rupee-sign text-[9px] sm:text-[10px]"></i> <span>Amount</span>
+                          <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1 sm:mb-1.5 flex items-center gap-1.5">
+                            <i className="fas fa-rupee-sign text-rose-500 text-xs"></i> <span>Amount</span>
                           </label>
                           <input
                             type="number"
@@ -1168,18 +1210,18 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                             onWheel={handleNumberInputWheel}
                             onKeyDown={handleNumberInputKeyDown}
                             placeholder="0.00"
-                            className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#4361ee] text-right"
+                            className={`${fieldInputClass} text-right`}
                           />
                         </div>
-                        <div className="col-span-12 sm:col-span-1 flex justify-end pt-4 sm:pt-6">
+                        <div className="col-span-12 sm:col-span-1 flex sm:justify-center justify-end pt-6">
                           {idx > 1 && (
                             <button
                               type="button"
                               onClick={() => removeExpenseRow(idx)}
-                              className="h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 flex items-center justify-center rounded-md border border-[#e6e9ef] text-[#ef4444] hover:bg-[#ffecec] transition"
+                              className="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center rounded-xl border border-rose-200 text-rose-500 bg-white hover:bg-rose-50 hover:border-rose-300 transition-all shadow-sm"
                               aria-label="Remove expense row"
                             >
-                              <i className="fas fa-trash-alt text-[10px] sm:text-xs"></i>
+                              <i className="fas fa-trash-alt text-xs"></i>
                             </button>
                           )}
                         </div>
@@ -1188,172 +1230,146 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     <button
                       type="button"
                       onClick={addExpenseRow}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 md:px-4 py-1.5 sm:py-2 text-[10px] sm:text-xs md:text-sm font-semibold text-primary bg-white border border-primary/20 rounded-md sm:rounded-lg hover:bg-primary/5 transition"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary bg-white border-2 border-primary/20 rounded-xl hover:bg-primary/5 hover:border-primary/40 transition-all shadow-sm"
                     >
-                      <i className="fas fa-plus text-[10px] sm:text-xs"></i> <span>Add Expense</span>
+                      <i className="fas fa-plus text-xs"></i> <span>Add Expense</span>
                     </button>
                   </div>
                 </div>
-                <div className="space-y-2 sm:space-y-3">
-                  <div className="bg-gradient-to-b from-[#fff2f2] to-[#ffefef] border border-[#d94343]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs sm:text-sm font-semibold text-[#d94343]">Total Expenses</span>
-                      <span className="text-base sm:text-lg font-bold text-[#d94343]">{formatRupee(totals.totalExpenses)}</span>
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="bg-gradient-to-br from-rose-500 to-red-600 rounded-2xl p-3.5 sm:p-4 shadow-lg shadow-rose-500/20">
+                    <span className="text-[11px] font-semibold text-white/80 uppercase tracking-wide block">Total Expenses</span>
+                    <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.totalExpenses)}</span>
                   </div>
-                  <div className="bg-gradient-to-b from-[#f0f5ff] to-[#eef4ff] border border-[#1f6df2]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs sm:text-sm font-semibold text-[#1f6df2]">Net Profit</span>
-                      <span className="text-base sm:text-lg font-bold text-[#1f6df2]">{formatRupee(totals.netProfit)}</span>
-                    </div>
+                  <div className="bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl p-3.5 sm:p-4 shadow-lg shadow-blue-500/20">
+                    <span className="text-[11px] font-semibold text-white/80 uppercase tracking-wide block">Net Profit</span>
+                    <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.netProfit)}</span>
                   </div>
-                  <div className="bg-gradient-to-b from-[#f3e8ff] to-[#e9d5ff] border border-[#6b46c1]/10 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs sm:text-sm font-semibold text-[#6b46c1]">Closing Balance</span>
-                        <span className="text-base sm:text-lg font-bold text-[#6b46c1]">{formatRupee(totals.closing)}</span>
-                      </div>
-                      <div className="flex justify-end">
-                        <span className="text-[9px] sm:text-[10px] text-gray-600">(Opening balance + Cash sales - Total Expenses)</span>
-                      </div>
-                    </div>
+                </div>
+                <div className="bg-gradient-to-br from-purple-500 to-indigo-600 rounded-2xl p-4 shadow-lg shadow-purple-500/20">
+                  <div className="flex justify-between items-center gap-3">
+                    <span className="text-xs sm:text-sm font-semibold text-white/90">Closing Balance</span>
+                    <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.closing)}</span>
                   </div>
-                  
-                  {/* Cash Received Input */}
-                  <div className="border-l-4 border-[#f59e0b] bg-[#fffbeb] rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <label className="block text-[10px] sm:text-xs md:text-sm font-semibold text-[#7b8aa3] mb-1 sm:mb-2 flex items-center gap-1">
-                      <i className="fas fa-hand-holding-usd text-[9px] sm:text-[10px]"></i> <span>Cash Received</span>
-                    </label>
-                    <input
-                      type="number"
-                      name="cash_received"
-                      value={formData.cash_received}
-                      onChange={handleInputChange}
-                      onWheel={handleNumberInputWheel}
-                      onKeyDown={handleNumberInputKeyDown}
-                      min="0"
-                      step="0.01"
-                      placeholder="0.00"
-                      className="w-full px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 md:py-2.5 text-[11px] sm:text-xs md:text-sm rounded-md sm:rounded-lg md:rounded-xl border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-1 sm:focus:ring-2 focus:ring-[#f59e0b]"
-                    />
+                  <span className="text-[11px] text-white/70 block text-right mt-0.5">Opening balance + Cash sales - Total Expenses</span>
+                </div>
+
+                {/* Cash Received Input */}
+                <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-2xl p-4">
+                  <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1.5 flex items-center gap-1.5">
+                    <i className="fas fa-hand-holding-usd text-amber-500 text-xs"></i> <span>Cash Received</span>
+                  </label>
+                  <input
+                    type="number"
+                    name="cash_received"
+                    value={formData.cash_received}
+                    onChange={handleInputChange}
+                    onWheel={handleNumberInputWheel}
+                    onKeyDown={handleNumberInputKeyDown}
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    className={`${fieldInputClass} focus:ring-amber-500/15 focus:border-amber-500`}
+                  />
+                </div>
+
+                {/* Opening Balance for Next Day */}
+                <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-2xl p-4 shadow-lg shadow-green-500/20">
+                  <div className="flex justify-between items-center gap-3">
+                    <span className="text-xs sm:text-sm font-semibold text-white/90">Opening balance for next day</span>
+                    <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.nextDayOpening)}</span>
                   </div>
-                  
-                  {/* Opening Balance for Next Day */}
-                  <div className="bg-gradient-to-b from-[#dcfce7] to-[#bbf7d0] border border-[#16a34a]/20 rounded-lg sm:rounded-xl p-3 sm:p-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs sm:text-sm font-semibold text-[#16a34a]">Opening balance (cash available in shop) for next day</span>
-                        <span className="text-base sm:text-lg font-bold text-[#16a34a]">{formatRupee(totals.nextDayOpening)}</span>
-                      </div>
-                      <div className="flex justify-end">
-                        <span className="text-[9px] sm:text-[10px] text-gray-600">(Closing balance - Cash received)</span>
-                      </div>
-                    </div>
-                  </div>
+                  <span className="text-[11px] text-white/70 block text-right mt-0.5">Closing balance - Cash received</span>
                 </div>
               </div>
 
               {/* Submit and Cancel Buttons */}
-              <div className="lg:col-span-2 flex flex-col sm:flex-row gap-1.5 sm:gap-2 md:gap-4">
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="w-full sm:flex-1 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-gray-500 to-gray-600 text-gray-100 text-[11px] sm:text-xs md:text-sm font-bold rounded-md sm:rounded-lg md:rounded-xl shadow-sm sm:shadow-md hover:shadow-lg transition-all duration-300 btn-hover-lift flex items-center justify-center gap-1 sm:gap-1.5"
-                >
-                  <i className="fas fa-times text-[10px] sm:text-xs"></i> <span>Cancel</span>
-                </button>
+              <div className="lg:col-span-2 flex flex-col sm:flex-row gap-2 sm:gap-3 md:gap-4 pt-2 border-t border-slate-100">
+                <Button type="button" variant="secondary" fullWidth className="sm:flex-1" icon="fa-times" onClick={resetForm}>
+                  Cancel
+                </Button>
                 {(editingRecord ? hasPermission('daily_business', 'edit') : hasPermission('daily_business', 'create')) && (
-                  <button
-                    type="submit"
-                    className="w-full sm:flex-1 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-[11px] sm:text-xs md:text-sm font-bold rounded-md sm:rounded-lg md:rounded-xl shadow-sm sm:shadow-md hover:shadow-lg transition-all duration-300 btn-hover-lift flex items-center justify-center gap-1 sm:gap-1.5"
-                  >
-                    <i className="fas fa-check text-[10px] sm:text-xs"></i> <span>{editingRecord ? 'Update' : 'Submit'}</span>
-                  </button>
+                  <Button type="submit" fullWidth className="sm:flex-1" icon="fa-check">
+                    {editingRecord ? 'Update' : 'Submit'}
+                  </Button>
                 )}
               </div>
             </div>
           </form>
-        </div>
+        </Card>
       )}
 
       {/* Search with Filter Button */}
       {!showForm && (
         <div className="mb-3 sm:mb-4 md:mb-6">
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className="w-full sm:w-auto px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-xs sm:text-sm font-bold rounded-md sm:rounded-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-1.5 sm:gap-2 btn-hover-lift"
-          >
-            <i className={`fas ${showFilters ? 'fa-times' : 'fa-search'} text-xs sm:text-sm`}></i>
-            <span>{showFilters ? 'Hide Filters' : 'Search with Filter'}</span>
-          </button>
+          <Button fullWidth className="sm:w-auto" icon={showFilters ? 'fa-times' : 'fa-search'} onClick={() => setShowFilters(!showFilters)}>
+            {showFilters ? 'Hide Filters' : 'Search with Filter'}
+          </Button>
         </div>
       )}
 
       {/* Filters */}
       {showFilters && !showForm && (
-        <div className="bg-white rounded-xl md:rounded-2xl p-5 md:p-6 shadow-lg mb-6 md:mb-8">
+        <Card className="mb-6 md:mb-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5 mb-5">
           <div className="flex flex-col space-y-2">
-            <label className="block text-sm font-semibold text-[#7b8aa3] flex items-center gap-2">
-              <i className="fas fa-calendar-alt text-sm"></i> <span>Start Date</span>
+            <label htmlFor="filter-start-date" className="block text-sm font-semibold text-gray-500 flex items-center gap-2">
+              <i className="fas fa-calendar-alt text-sm" aria-hidden="true"></i> <span>Start Date</span>
             </label>
             <input
+              id="filter-start-date"
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-4 py-3 text-sm rounded-lg border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-2 focus:ring-[#4361ee] transition-all"
+              className="w-full px-4 py-3 text-sm rounded-lg border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary transition-all"
             />
           </div>
           <div className="flex flex-col space-y-2">
-            <label className="block text-sm font-semibold text-[#7b8aa3] flex items-center gap-2">
-              <i className="fas fa-calendar-alt text-sm"></i> <span>End Date</span>
+            <label htmlFor="filter-end-date" className="block text-sm font-semibold text-gray-500 flex items-center gap-2">
+              <i className="fas fa-calendar-alt text-sm" aria-hidden="true"></i> <span>End Date</span>
             </label>
             <input
+              id="filter-end-date"
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="w-full px-4 py-3 text-sm rounded-lg border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-2 focus:ring-[#4361ee] transition-all"
+              className="w-full px-4 py-3 text-sm rounded-lg border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary transition-all"
             />
           </div>
           <div className="sm:col-span-2 lg:col-span-1 flex flex-col space-y-2">
-            <label className="block text-sm font-semibold text-[#7b8aa3] flex items-center gap-2">
-              <i className="fas fa-search text-sm"></i> <span>Search Records</span>
+            <label htmlFor="filter-search" className="block text-sm font-semibold text-gray-500 flex items-center gap-2">
+              <i className="fas fa-search text-sm" aria-hidden="true"></i> <span>Search Records</span>
             </label>
             <input
+              id="filter-search"
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search by date, amount..."
-              className="w-full px-4 py-3 text-sm rounded-lg border border-[#e6e9ef] bg-[#fbfdff] focus:outline-none focus:ring-2 focus:ring-[#4361ee] transition-all"
+              className="w-full px-4 py-3 text-sm rounded-lg border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-primary transition-all"
             />
           </div>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 md:gap-4">
-          <button
-            onClick={() => { setStartDate(''); setEndDate(''); setSearchTerm(''); }}
-            className="w-full sm:w-auto px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-gray-500 to-gray-600 text-gray-100 text-xs sm:text-sm font-bold rounded-md sm:rounded-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-1.5 sm:gap-2 btn-hover-lift"
-          >
-            <i className="fas fa-filter text-xs sm:text-sm"></i> <span>Clear Filters</span>
-          </button>
-          <button
-            onClick={handleExportAll}
-            className="w-full sm:w-auto px-3 sm:px-4 md:px-6 py-2 sm:py-2.5 md:py-3 bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white text-xs sm:text-sm font-bold rounded-md sm:rounded-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center gap-1.5 sm:gap-2 btn-hover-lift"
-          >
-            <i className="fas fa-download text-xs sm:text-sm"></i> <span>Export All as PDF</span>
-          </button>
+          <Button variant="secondary" fullWidth className="sm:w-auto" icon="fa-filter" onClick={() => { setStartDate(''); setEndDate(''); setSearchTerm(''); }}>
+            Clear Filters
+          </Button>
+          <Button fullWidth className="sm:w-auto" icon="fa-download" onClick={handleExportAll}>
+            Export All as PDF
+          </Button>
         </div>
-        </div>
+        </Card>
       )}
 
       {/* Records Table */}
-      <div className="bg-white rounded-xl md:rounded-2xl p-5 md:p-6 shadow-lg overflow-x-auto">
-        <h4 className="text-lg md:text-xl font-semibold text-[#0f2b57] mb-5 md:mb-6 flex items-center gap-2">
-          <i className="fas fa-list"></i> Daily Business Records
+      <Card>
+        <h4 className="text-lg md:text-xl font-semibold text-gray-800 mb-5 md:mb-6 flex items-center gap-2">
+          <i className="fas fa-list" aria-hidden="true"></i> Daily Business Records
         </h4>
         {loading ? (
           <div className="text-center py-8 sm:py-12">
             <i className="fas fa-spinner fa-spin text-2xl sm:text-3xl md:text-4xl text-[#4361ee]"></i>
-            <p className="mt-3 sm:mt-4 text-xs sm:text-sm text-[#7b8aa3]">Loading records...</p>
+            <p className="mt-3 sm:mt-4 text-xs sm:text-sm text-gray-500">Loading records...</p>
           </div>
         ) : filteredRecords.length === 0 ? (
           <div className="text-center py-8 sm:py-12">
@@ -1369,10 +1385,10 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     setRateLimited(false);
                     loadRecords();
                   }}
-                  className="px-3 sm:px-4 py-2 text-xs sm:text-sm bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition-colors flex items-center gap-1.5 mx-auto"
                   disabled={loadingRef.current}
+                  className="px-3 sm:px-4 py-2 text-xs sm:text-sm bg-yellow-600 text-white rounded-lg font-semibold hover:bg-yellow-700 transition-colors flex items-center gap-1.5 mx-auto disabled:opacity-50"
                 >
-                  <i className="fas fa-redo text-xs"></i> Retry After Waiting
+                  <i className="fas fa-redo text-xs" aria-hidden="true"></i> Retry After Waiting
                 </button>
               </div>
             ) : (
@@ -1403,7 +1419,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     const businessIncome = (parseFloat(record.cash || 0) + parseFloat(record.gpay || 0) + parseFloat(record.debit_card || 0) + parseFloat(record.credit_card || 0));
                     const serialNumber = startIndex + index + 1;
                     return (
-                      <tr key={record.id} id={`record-${record.id}`} className="border-b border-[#e6e9ef] hover:bg-gray-50">
+                      <tr key={record.id} id={`record-${record.id}`} className="border-b border-gray-200 hover:bg-gray-50">
                         <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{serialNumber}</td>
                         <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{formatDate(record.business_date)}</td>
                         <td className="px-2 sm:px-4 py-2 sm:py-3 text-xs sm:text-sm">{formatRupee(record.opening_balance)}</td>
@@ -1414,40 +1430,24 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         <td className="px-2 sm:px-4 py-2 sm:py-3">
                           <div className="flex flex-wrap gap-1 sm:gap-2">
                             {hasPermission('daily_business', 'view') && (
-                              <button
-                                onClick={() => handleView(record)}
-                                className="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1 md:py-1.5 bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-[10px] sm:text-xs font-semibold rounded-md sm:rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-0.5 sm:gap-1 btn-hover-lift"
-                                aria-label="View record"
-                              >
-                                <i className="fas fa-eye text-[10px] sm:text-xs"></i> <span className="hidden lg:inline">View</span>
-                              </button>
+                              <Button size="sm" variant="info" icon="fa-eye" onClick={() => handleView(record)} aria-label="View record">
+                                <span className="hidden lg:inline">View</span>
+                              </Button>
                             )}
                             {hasPermission('daily_business', 'edit') && (
-                              <button
-                                onClick={() => handleEdit(record)}
-                                className="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1 md:py-1.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white text-[10px] sm:text-xs font-semibold rounded-md sm:rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-0.5 sm:gap-1 btn-hover-lift"
-                                aria-label="Edit record"
-                              >
-                                <i className="fas fa-edit text-[10px] sm:text-xs"></i> <span className="hidden lg:inline">Edit</span>
-                              </button>
+                              <Button size="sm" variant="success" icon="fa-edit" onClick={() => handleEdit(record)} aria-label="Edit record">
+                                <span className="hidden lg:inline">Edit</span>
+                              </Button>
                             )}
                             {hasPermission('daily_business', 'delete') && (
-                              <button
-                                onClick={() => handleDelete(record.id)}
-                                className="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1 md:py-1.5 bg-gradient-to-r from-red-500 to-pink-500 text-white text-[10px] sm:text-xs font-semibold rounded-md sm:rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-0.5 sm:gap-1 btn-hover-lift"
-                                aria-label="Delete record"
-                              >
-                                <i className="fas fa-trash text-[10px] sm:text-xs"></i> <span className="hidden lg:inline">Delete</span>
-                              </button>
+                              <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(record.id)} aria-label="Delete record">
+                                <span className="hidden lg:inline">Delete</span>
+                              </Button>
                             )}
                             {hasPermission('daily_business', 'view') && (
-                              <button
-                                onClick={() => handleDownloadPDF(record)}
-                                className="px-2 sm:px-2.5 md:px-3 py-1 sm:py-1 md:py-1.5 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-[10px] sm:text-xs font-semibold rounded-md sm:rounded-lg hover:shadow-lg transition-all duration-300 flex items-center gap-0.5 sm:gap-1 btn-hover-lift"
-                                aria-label="Download PDF"
-                              >
-                                <i className="fas fa-download text-[10px] sm:text-xs"></i> <span className="hidden lg:inline">PDF</span>
-                              </button>
+                              <Button size="sm" variant="purple" icon="fa-download" onClick={() => handleDownloadPDF(record)} aria-label="Download PDF">
+                                <span className="hidden lg:inline">PDF</span>
+                              </Button>
                             )}
                           </div>
                         </td>
@@ -1468,7 +1468,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     <div className="flex justify-between items-start mb-2 pb-2 border-b">
                       <div>
                         <span className="text-[9px] sm:text-[10px] text-gray-500">#{serialNumber}</span>
-                        <h5 className="text-xs sm:text-sm font-bold text-[#0f2b57]">{formatDate(record.business_date)}</h5>
+                        <h5 className="text-xs sm:text-sm font-bold text-gray-800">{formatDate(record.business_date)}</h5>
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 sm:gap-2 mb-2 sm:mb-3">
@@ -1497,42 +1497,18 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         <div className="text-[10px] sm:text-xs font-bold text-purple-700">{formatRupee(record.closing_balance)}</div>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1 sm:gap-1.5 pt-2 border-t">
+                    <div className="flex flex-wrap gap-1.5 pt-2 border-t">
                       {hasPermission('daily_business', 'view') && (
-                        <button
-                          onClick={() => handleView(record)}
-                          className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-[9px] sm:text-[10px] font-semibold rounded flex items-center justify-center gap-0.5 sm:gap-1 btn-hover-lift min-w-[28px] sm:min-w-[32px]"
-                          aria-label="View"
-                        >
-                          <i className="fas fa-eye text-[8px] sm:text-[9px]"></i>
-                        </button>
+                        <Button size="sm" variant="info" icon="fa-eye" onClick={() => handleView(record)} aria-label="View" className="!px-2.5" />
                       )}
                       {hasPermission('daily_business', 'edit') && (
-                        <button
-                          onClick={() => handleEdit(record)}
-                          className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white text-[9px] sm:text-[10px] font-semibold rounded flex items-center justify-center gap-0.5 sm:gap-1 btn-hover-lift min-w-[28px] sm:min-w-[32px]"
-                          aria-label="Edit"
-                        >
-                          <i className="fas fa-edit text-[8px] sm:text-[9px]"></i>
-                        </button>
+                        <Button size="sm" variant="success" icon="fa-edit" onClick={() => handleEdit(record)} aria-label="Edit" className="!px-2.5" />
                       )}
                       {hasPermission('daily_business', 'delete') && (
-                        <button
-                          onClick={() => handleDelete(record.id)}
-                          className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gradient-to-r from-red-500 to-pink-500 text-white text-[9px] sm:text-[10px] font-semibold rounded flex items-center justify-center gap-0.5 sm:gap-1 btn-hover-lift min-w-[28px] sm:min-w-[32px]"
-                          aria-label="Delete"
-                        >
-                          <i className="fas fa-trash text-[8px] sm:text-[9px]"></i>
-                        </button>
+                        <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(record.id)} aria-label="Delete" className="!px-2.5" />
                       )}
                       {hasPermission('daily_business', 'view') && (
-                        <button
-                          onClick={() => handleDownloadPDF(record)}
-                          className="px-1.5 sm:px-2 py-1 sm:py-1.5 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-[9px] sm:text-[10px] font-semibold rounded flex items-center justify-center gap-0.5 sm:gap-1 btn-hover-lift min-w-[28px] sm:min-w-[32px]"
-                          aria-label="PDF"
-                        >
-                          <i className="fas fa-download text-[8px] sm:text-[9px]"></i>
-                        </button>
+                        <Button size="sm" variant="purple" icon="fa-download" onClick={() => handleDownloadPDF(record)} aria-label="PDF" className="!px-2.5" />
                       )}
                     </div>
                   </div>
@@ -1549,7 +1525,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
             )}
           </>
         )}
-      </div>
+      </Card>
 
       {/* Read-Only Record View Modal */}
       {viewingRecord && (
@@ -1589,7 +1565,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
             <div className="space-y-4 sm:space-y-6">
               {/* Date */}
               <div className="bg-gradient-to-r from-primary/10 to-accent/10 rounded-xl p-3 sm:p-4 border-2 border-primary/20">
-                <label className="block text-xs sm:text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                <label className="block text-xs sm:text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                   <i className="fas fa-calendar-alt text-xs sm:text-sm"></i> Business Date
                 </label>
                 <div className="text-base sm:text-lg font-bold text-gray-800">
@@ -1599,7 +1575,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
               {/* Opening Balance */}
               <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl p-4 border-2 border-green-200">
-                <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                   <i className="fas fa-wallet"></i> Opening balance (cash available in store)
                 </label>
                 <div className="text-2xl font-bold text-green-700">
@@ -1614,7 +1590,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 </h5>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-money-bill-wave"></i> Cash
                     </label>
                     <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
@@ -1622,7 +1598,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-mobile-alt"></i> GPay
                     </label>
                     <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
@@ -1630,7 +1606,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-credit-card"></i> Debit Card
                     </label>
                     <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
@@ -1638,7 +1614,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-credit-card"></i> Credit Card
                     </label>
                     <div className="text-lg font-bold text-gray-800 bg-white rounded-lg p-3 border border-gray-200">
@@ -1693,7 +1669,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
               {/* Summary Section */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border-2 border-blue-200">
-                  <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                  <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                     <i className="fas fa-chart-line"></i> Net Profit
                   </label>
                   <div className="text-2xl font-bold text-blue-700">
@@ -1701,7 +1677,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   </div>
                 </div>
                 <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-xl p-5 border-2 border-purple-200">
-                  <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                  <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                     <i className="fas fa-wallet"></i> Closing Balance
                   </label>
                   <div className="text-2xl font-bold text-purple-700">
@@ -1715,7 +1691,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
               {viewingRecord.cash_received !== undefined && viewingRecord.cash_received !== null && viewingRecord.cash_received !== '' && (
                 <>
                   <div className="bg-gradient-to-r from-amber-50 to-yellow-50 rounded-xl p-4 border-2 border-amber-200">
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-hand-holding-usd"></i> Cash Received
                     </label>
                     <div className="text-2xl font-bold text-amber-700">
@@ -1725,7 +1701,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                   
                   {/* Opening Balance for Next Day */}
                   <div className="bg-gradient-to-r from-green-100 to-emerald-100 rounded-xl p-4 border-2 border-green-300">
-                    <label className="block text-sm font-semibold text-[#7b8aa3] mb-2 flex items-center gap-2">
+                    <label className="block text-sm font-semibold text-gray-500 mb-2 flex items-center gap-2">
                       <i className="fas fa-calendar-plus"></i> Opening balance (cash available in shop) for next day
                     </label>
                     <div className="text-2xl font-bold text-green-700">
@@ -1738,24 +1714,20 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
             </div>
 
             <div className="flex flex-col sm:flex-row justify-end gap-3 sm:gap-4 mt-6 sm:mt-8">
-              <button
-                onClick={closeViewModal}
-                className="w-full sm:w-auto px-4 sm:px-6 py-2.5 sm:py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition-all duration-300"
-                aria-label="Close modal"
-              >
+              <Button variant="secondary" fullWidth className="sm:w-auto" onClick={closeViewModal} aria-label="Close modal">
                 Close
-              </button>
+              </Button>
               {hasPermission('daily_business', 'view') && (
-                <button
-                  onClick={() => {
-                    handleDownloadPDF(viewingRecord);
-                  }}
-                  className="w-full sm:w-auto px-4 sm:px-6 py-2.5 sm:py-3 bg-gradient-to-r from-purple-500 to-indigo-500 text-white rounded-xl font-bold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center gap-2 btn-hover-lift"
+                <Button
+                  variant="purple"
+                  fullWidth
+                  className="sm:w-auto"
+                  icon="fa-download"
+                  onClick={() => handleDownloadPDF(viewingRecord)}
                   aria-label="Download PDF"
                 >
-                  <i className="fas fa-download"></i>
                   Download PDF
-                </button>
+                </Button>
               )}
             </div>
           </div>
