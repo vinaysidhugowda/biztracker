@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS user_brands (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, category_id, name)
 );
-CREATE INDEX IF NOT EXISTS idx_brands_category ON brands(category_id);
+CREATE INDEX IF NOT EXISTS idx_brands_category ON user_brands(category_id);
 
 -- Brand Variants Table
 CREATE TABLE IF NOT EXISTS brand_variants (
