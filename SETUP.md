@@ -151,9 +151,10 @@ The database schema is automatically created when you run migrations. It include
 - `PUT /api/liter-statements/:id` - Update statement
 
 ### Reports
-- `GET /api/reports/daily` - Daily business report
-- `GET /api/reports/monthly` - Monthly summary
-- `GET /api/reports/stock` - Stock report
+- `GET /api/reports/summary` - Business analytics KPIs + revenue/expense/profit trend
+- `GET /api/reports/financial` - Income vs expenses table + category breakdown
+- `GET /api/reports/stock` - Stock inventory, movement, low-stock flags + latest liter statement
+- `GET /api/reports/monthly` - Monthly summary with month-over-month growth
 
 ## Troubleshooting
 

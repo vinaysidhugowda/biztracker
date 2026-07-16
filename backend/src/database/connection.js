@@ -7,12 +7,26 @@ const isProduction = process.env.NODE_ENV === 'production';
 const dbHost = process.env.DB_HOST || 'localhost';
 const enableSSL = process.env.DB_SSL === 'true' || (isProduction && dbHost !== 'localhost');
 
+const DB_PASSWORD = process.env.DB_PASSWORD;
+const KNOWN_WEAK_DB_PASSWORDS = new Set(['postgres']);
+
+if (isProduction && (!DB_PASSWORD || KNOWN_WEAK_DB_PASSWORDS.has(DB_PASSWORD))) {
+  console.error('❌ CRITICAL SECURITY ERROR: DB_PASSWORD is not set (or is the default "postgres") in production!');
+  console.error('❌ Server cannot start without a secure DB_PASSWORD.');
+  process.exit(1);
+}
+
+if (!DB_PASSWORD) {
+  console.warn('⚠️  WARNING: DB_PASSWORD is not set. Using fallback "postgres" for development only.');
+  console.warn('⚠️  This fallback should NEVER be used in production!');
+}
+
 const poolConfig = {
   host: dbHost,
   port: process.env.DB_PORT || 5432,
   database: process.env.DB_NAME || 'biztracker',
   user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD || 'postgres',
+  password: DB_PASSWORD || 'postgres',
   max: parseInt(process.env.DB_POOL_MAX || '20', 10), // Max connections in pool
   min: parseInt(process.env.DB_POOL_MIN || '2', 10), // Min connections to keep
   idleTimeoutMillis: parseInt(process.env.DB_IDLE_TIMEOUT || '30000', 10), // 30 seconds
@@ -82,45 +96,5 @@ pool.on('remove', () => {
   // Client removed from pool
 });
 
-// Safe query wrapper that ensures proper error handling and connection release
-const safeQuery = async (text, params) => {
-  let client;
-  try {
-    // Get client from pool with timeout
-    client = await Promise.race([
-      pool.connect(),
-      new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Connection timeout')), 10000)
-      )
-    ]);
-    
-    // Execute query with timeout
-    const result = await Promise.race([
-      client.query(text, params),
-      new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Query timeout')), 30000)
-      )
-    ]);
-    
-    return result;
-  } catch (error) {
-    // Log error but don't crash
-    console.error('⚠️  Database query error:', error.message);
-    if (error.stack) {
-      console.error('⚠️  Stack:', error.stack);
-    }
-    throw error; // Re-throw to let route handlers handle it
-  } finally {
-    // Always release client back to pool
-    if (client) {
-      try {
-        client.release();
-      } catch (releaseError) {
-        console.error('⚠️  Error releasing database client:', releaseError.message);
-      }
-    }
-  }
-};
-
-module.exports = { pool, safeQuery };
+module.exports = { pool };
 

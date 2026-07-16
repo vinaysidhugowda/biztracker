@@ -46,6 +46,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const [activeCategory, setActiveCategory] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [mlFilter, setMlFilter] = useState('');
+  const [packageFilter, setPackageFilter] = useState('');
   const [showAddBrandModal, setShowAddBrandModal] = useState(false);
   
   // Current stock state: { CATEGORY_NAME: [{ id, name, size, ob, count, invoicePrice, mrpPrice, sellingPrice }] }
@@ -208,12 +209,24 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         const sellingNum = sellingPrice === '' ? 0 : (typeof sellingPrice === 'number' ? sellingPrice : parseFloat(sellingPrice) || 0);
         const salesIncome = parseFloat((salesNum * sellingNum).toFixed(2));
 
+        const rawPackageType = brand.package_type ?? brand.packageType ?? '';
+        const packageTypeVal = rawPackageType || (() => {
+          const name = brand.name || '';
+          const upperName = name.toUpperCase();
+          if (upperName.endsWith(' - BTL')) return 'BTL';
+          if (upperName.endsWith(' - TPACK')) return 'TPACK';
+          if (upperName.endsWith(' - CAN')) return 'CAN';
+          return '';
+        })();
+
         return {
           id: brand.brandId ?? brand.brand_id ?? brand.id ?? null,
           brandId: brand.brandId ?? brand.brand_id ?? brand.id ?? null,
           categoryId: brand.categoryId ?? brand.category_id ?? null,
           name: brand.name || '',
           size: brand.size || '750ml',
+          package_type: packageTypeVal,
+          packageType: packageTypeVal,
           openingBalance,
           purchase,
           total,
@@ -479,15 +492,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       return;
     }
 
-    const incompleteCategories = categories.filter(cat => {
-      const brands = currentStockState[cat.name] || [];
-      return brands.length === 0;
-    });
-
-    if (incompleteCategories.length > 0) {
-      toast.error(`Please add at least one brand to every category. Missing: ${incompleteCategories.map(cat => cat.name).join(', ')}`);
-      return;
-    }
+    // Removed: incompleteCategories check to let user save without brand setup in all categories.
 
     // Check if there's any data to save
     const hasData = Object.keys(currentStockState).some(categoryName => {
@@ -557,11 +562,22 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 : parseFloat(brand.sellingPrice) || 0);
             const salesIncome = parseFloat(((sales || 0) * sellingPrice).toFixed(2));
 
+            const rawPackageType = brand.package_type ?? brand.packageType ?? '';
+            const packageTypeVal = rawPackageType || (() => {
+              const name = brand.name || '';
+              const upperName = name.toUpperCase();
+              if (upperName.endsWith(' - BTL')) return 'BTL';
+              if (upperName.endsWith(' - TPACK')) return 'TPACK';
+              if (upperName.endsWith(' - CAN')) return 'CAN';
+              return '';
+            })();
             return {
               brandId: brand.brandId || brand.id || null,
               categoryId: brand.categoryId || category?.id || null,
               name: brand.name.trim(),
               size: brand.size || '750ml',
+              package_type: packageTypeVal,
+              packageType: packageTypeVal,
               openingBalance: opening,
               purchase,
               total,
@@ -643,12 +659,23 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       ...currentBrands,
       ...selectedBrands.map(brand => {
         const openingBalance = brand.ob || 0;
+        const rawPackageType = brand.package_type ?? brand.packageType ?? '';
+        const packageTypeVal = rawPackageType || (() => {
+          const name = brand.name || '';
+          const upperName = name.toUpperCase();
+          if (upperName.endsWith(' - BTL')) return 'BTL';
+          if (upperName.endsWith(' - TPACK')) return 'TPACK';
+          if (upperName.endsWith(' - CAN')) return 'CAN';
+          return '';
+        })();
         return {
           id: brand.id,
           brandId: brand.id,
           categoryId: category.id,
           name: brand.name,
           size: brand.size || '750ml',
+          package_type: packageTypeVal,
+          packageType: packageTypeVal,
           openingBalance: openingBalance || '',
           purchase: '',
           total: openingBalance,
@@ -1099,7 +1126,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
               content += `
                 <tr>
-                  <td>${brand.name || ''}</td>
+                  <td>${(brand.name || '').replace(/\s*-\s*(BTL|TPACK|CAN)$/i, '')}</td>
                   <td>${brand.size || '750ml'}</td>
                   <td>${opening}</td>
                   <td>${purchase}</td>
@@ -1183,7 +1210,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
         {/* Records Table */}
         <Card padding="none" className="overflow-hidden">
-          <h4 className="text-base font-semibold text-gray-800 p-4 sm:p-6 pb-0">
+          <h4 className="text-base font-semibold text-gray-800 dark:text-slate-100 p-4 sm:p-6 pb-0">
             Stock Check History
           </h4>
           {records.length === 0 ? (
@@ -1220,7 +1247,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                           {categoryOrder.map(cat => (
                             <Td key={cat}>{categoryTotals[cat]}</Td>
                           ))}
-                          <Td className="font-bold text-gray-800">{recordTotal}</Td>
+                          <Td className="font-bold text-gray-800 dark:text-slate-100">{recordTotal}</Td>
                           <Td>
                             <div className="flex flex-wrap gap-1.5">
                               {hasPermission('stock_check', 'view') && (
@@ -1255,20 +1282,20 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     <div key={record.id} id={`record-${record.id}`} className="p-4 space-y-3">
                       <div className="flex justify-between items-start">
                         <div>
-                          <span className="text-xs text-gray-400">#{serialNumber}</span>
-                          <h5 className="font-bold text-gray-800">{formatDate(record.check_date)}</h5>
+                          <span className="text-xs text-gray-400 dark:text-slate-500">#{serialNumber}</span>
+                          <h5 className="font-bold text-gray-800 dark:text-slate-100">{formatDate(record.check_date)}</h5>
                         </div>
                         <div className="text-right">
-                          <span className="text-xs text-gray-400 block">Total</span>
+                          <span className="text-xs text-gray-400 dark:text-slate-500 block">Total</span>
                           <span className="font-bold text-primary text-lg">{recordTotal}</span>
                         </div>
                       </div>
                       {nonZeroCategories.length > 0 && (
                         <div className="grid grid-cols-3 gap-1.5 text-xs">
                           {nonZeroCategories.map(cat => (
-                            <div key={cat} className="bg-gray-50 rounded-lg p-1.5 text-center">
-                              <div className="text-gray-400 truncate">{cat === 'RTD' ? 'RTD' : cat}</div>
-                              <div className="font-bold text-gray-700">{categoryTotals[cat]}</div>
+                            <div key={cat} className="bg-gray-50 dark:bg-slate-700/50 rounded-lg p-1.5 text-center">
+                              <div className="text-gray-400 dark:text-slate-500 truncate">{cat === 'RTD' ? 'RTD' : cat}</div>
+                              <div className="font-bold text-gray-700 dark:text-slate-300">{categoryTotals[cat]}</div>
                             </div>
                           ))}
                         </div>
@@ -1294,9 +1321,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
               {/* Pagination Controls */}
               {totalPages > 1 && (
-                <div className="mt-1 pt-4 pb-4 sm:pb-6 border-t border-gray-100 flex flex-col items-center gap-2">
+                <div className="mt-1 pt-4 pb-4 sm:pb-6 border-t border-gray-100 dark:border-slate-700/60 flex flex-col items-center gap-2">
                   <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
-                  <span className="text-xs font-semibold text-gray-500">Page {currentPage} of {totalPages}</span>
+                  <span className="text-xs font-semibold text-gray-500 dark:text-slate-400">Page {currentPage} of {totalPages}</span>
                 </div>
               )}
             </>
@@ -1312,7 +1339,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const filteredBrands = currentBrands.filter(brand => {
     const matchesSearch = brand.name.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesMl = !mlFilter || brand.size?.toLowerCase().includes(mlFilter.toLowerCase());
-    return matchesSearch && matchesMl;
+    const brandPackage = brand.package_type || brand.packageType || '';
+    const matchesPackage = !packageFilter || brandPackage.toLowerCase() === packageFilter.toLowerCase();
+    return matchesSearch && matchesMl && matchesPackage;
   });
 
   return (
@@ -1330,11 +1359,13 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         /* Excel-like input styling */
         .excel-input {
           border: 1px solid #e2e8f0 !important;
-          border-radius: 8px !important;
-          padding: 6px 10px !important;
-          font-size: 13px !important;
+          border-radius: 6px !important;
+          padding: 4px 8px !important;
+          font-size: 12px !important;
           background: #ffffff !important;
+          color: #0f172a !important;
           transition: all 0.2s ease !important;
+          height: 28px !important;
         }
         .excel-input:focus {
           border-color: #4361ee !important;
@@ -1343,6 +1374,18 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         }
         .excel-input:hover:not(:focus):not(:disabled) {
           border-color: #cbd5e1 !important;
+        }
+        .dark .excel-input {
+          border-color: #475569 !important;
+          background: #1e293b !important;
+          color: #f1f5f9 !important;
+        }
+        .dark .excel-input:focus {
+          border-color: #4cc9f0 !important;
+          box-shadow: 0 0 0 3px rgba(76, 201, 240, 0.15) !important;
+        }
+        .dark .excel-input:hover:not(:focus):not(:disabled) {
+          border-color: #64748b !important;
         }
         /* Custom scrollbar */
         .custom-scrollbar::-webkit-scrollbar {
@@ -1365,31 +1408,58 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         .animate-pulse-slow {
           animation: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
+        /* High density table styles */
+        table th {
+          padding: 8px 10px !important;
+          font-size: 11px !important;
+        }
+        table td {
+          padding: 4px 8px !important;
+          font-size: 13px !important;
+        }
+        /* Mobile card view compaction */
+        .md\:hidden .space-y-3 > div {
+          padding: 10px !important;
+          margin-bottom: 8px !important;
+          gap: 8px !important;
+        }
+        .md\:hidden .grid-cols-2 {
+          gap: 6px !important;
+        }
+        .md\:hidden .grid-cols-2 input, 
+        .md\:hidden .grid-cols-2 div {
+          padding: 4px 8px !important;
+          min-height: 28px !important;
+          height: 28px !important;
+          font-size: 12px !important;
+        }
+        .md\:hidden button.w-full {
+          height: 28px !important;
+          font-size: 12px !important;
+          padding: 0 !important;
+        }
       `}</style>
 
       {/* Header */}
-      <div className="bg-white/60 backdrop-blur-md rounded-2xl p-5 sm:p-6 mb-6 shadow-sm border border-slate-200/50 flex flex-col md:flex-row md:items-center justify-between gap-5 transition-all">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
-            <i className="fas fa-boxes text-lg"></i>
+      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md rounded-xl p-2 sm:p-2.5 mb-4 shadow-md border border-slate-200/50 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 transition-all">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
+            <i className="fas fa-boxes text-xs"></i>
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-800 flex items-center gap-2">
-              {isViewMode ? 'View Stock Check' : 'Stock Check'}
-              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${isViewMode ? 'bg-indigo-50 text-indigo-600 border border-indigo-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
-                {isViewMode ? 'Read Only' : 'Active Check'}
+            <h1 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+              {isViewMode ? 'View Stock' : 'Stock Check'}
+              <span className={`text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${isViewMode ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 border border-indigo-100' : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100'}`}>
+                {isViewMode ? 'Read Only' : 'Active'}
               </span>
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
-              {isViewMode ? 'Viewing saved historical stock check data' : 'Count and record bottle balances for each category and brand'}
-            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-4">
-          <div className="flex flex-col gap-1 min-w-[180px]">
-            <label htmlFor="stock-check-date" className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-              <i className="far fa-calendar text-[11px]"></i> Stock Check Date
+        <div className="flex items-center gap-2.5 ml-auto md:ml-0">
+          <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 rounded-lg px-2 py-1 shrink-0">
+            <label htmlFor="stock-check-date" className="text-[10px] font-semibold text-slate-500 flex items-center gap-0.5 shrink-0">
+              <i className="far fa-calendar text-[9px]"></i> Date:
             </label>
             <input
               id="stock-check-date"
@@ -1397,53 +1467,33 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               value={checkDate}
               onChange={(e) => setCheckDate(e.target.value)}
               disabled={isViewMode}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-100 transition-all font-semibold text-slate-700 shadow-sm"
+              className="bg-transparent border-none outline-none text-xs font-semibold text-slate-700 w-[100px] py-0 px-0 focus:ring-0 focus:border-none"
             />
-            {previousRecordDate && (
-              <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1 mt-0.5">
-                <i className="fas fa-history"></i> Carry-forward: {previousRecordDate}
-              </span>
-            )}
           </div>
 
-          <div className="flex gap-2 items-center w-full sm:w-auto mt-2 sm:mt-0">
+          <div className="flex gap-1 items-center shrink-0">
             {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
               <button 
                 onClick={saveStockCheck}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-xl text-sm font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
+                className="flex items-center justify-center gap-1 px-3 py-1.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg text-xs font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 shrink-0"
               >
-                <i className="fas fa-save"></i> Save Stock Check
+                <i className="fas fa-save"></i> Save Check
               </button>
             )}
             <button 
               onClick={showRecordsList}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-sm font-semibold hover:bg-slate-50 hover:border-slate-300 active:bg-slate-100 transition-all duration-150 shadow-sm"
+              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 active:bg-slate-100 transition-all duration-150 shadow-sm shrink-0"
             >
-              <i className="fas fa-arrow-left"></i> Back to List
+              <i className="fas fa-arrow-left"></i> Back
             </button>
           </div>
         </div>
       </div>
 
-      {needsSetup && (
-        <div className="bg-amber-50/80 backdrop-blur-sm border border-amber-200 rounded-xl px-4 py-3.5 mb-5 text-amber-900 text-sm shadow-sm shadow-amber-100 flex items-center gap-3 animate-pulse-slow">
-          <div className="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center shrink-0 text-amber-600">
-            <i className="fas fa-exclamation-triangle text-sm"></i>
-          </div>
-          <div>
-            <strong className="font-semibold">Setup required:</strong> Please add brands for{' '}
-            <span className="font-bold text-amber-950 underline decoration-amber-400 decoration-2">
-              {missingCategoryIds
-                .map(id => categories.find(cat => Number(cat.id) === Number(id))?.name || id)
-                .join(', ')}
-            </span>{' '}
-            before saving. Use the <em className="not-italic font-semibold text-amber-700 bg-amber-100/50 px-1.5 py-0.5 rounded border border-amber-200">+ Add Brand</em> button under each category.
-          </div>
-        </div>
-      )}
+      {/* Removed category setup warning message as requested */}
 
       {/* Category Tabs */}
-      <div className="bg-slate-100/80 backdrop-blur-sm rounded-2xl p-2 mb-6 border border-slate-200/50 flex gap-2 overflow-x-auto w-full shadow-inner custom-scrollbar" style={{ WebkitOverflowScrolling: 'touch' }}>
+      <div className="bg-slate-100/80 backdrop-blur-sm rounded-2xl p-1.5 mb-4 border border-slate-200/50 flex gap-1.5 overflow-x-auto w-full shadow-inner custom-scrollbar" style={{ WebkitOverflowScrolling: 'touch' }}>
         {categories.map((category) => {
           const isActive = activeCategory === category.id;
           const brandCount = currentStockState[category.name]?.length || 0;
@@ -1451,16 +1501,16 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             <button
               key={category.id}
               onClick={() => setActiveCategory(category.id)}
-              className={`whitespace-nowrap px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm border transition-all duration-200 shrink-0 flex items-center gap-2 ${
+              className={`whitespace-nowrap px-3 py-1.5 rounded-lg font-bold text-xs border transition-all duration-200 shrink-0 flex items-center gap-1.5 ${
                 isActive
                   ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20 border-transparent hover:shadow-lg'
-                  : 'bg-white/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
+                  : 'bg-white dark:bg-slate-800/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
               }`}
             >
               <span>{category.name === 'RTD' ? 'RTD (breezer)' : category.name}</span>
               <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold ${
                 isActive 
-                  ? 'bg-white/20 text-white' 
+                  ? 'bg-white text-primary' 
                   : brandCount > 0 
                     ? 'bg-primary/10 text-primary' 
                     : 'bg-slate-200 text-slate-400'
@@ -1473,20 +1523,20 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       </div>
 
       {/* Main Card */}
-      <Card className="shadow-lg border border-slate-200/60 rounded-2xl overflow-hidden bg-white">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-5 border-b border-slate-100">
+      <Card padding="none" className="p-3 sm:p-4 shadow-lg border border-slate-200/60 rounded-2xl overflow-hidden bg-white dark:bg-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-800">
+            <h2 className="text-base font-bold text-slate-800">
               {activeCategoryName === 'RTD' ? 'RTD (breezer)' : (activeCategoryName || 'Module')}
             </h2>
-            <span className="text-xs px-2.5 py-0.5 bg-slate-100 text-slate-500 rounded-md font-bold font-mono">
+            <span className="text-[10px] px-2 py-0.5 bg-slate-100 text-slate-500 rounded font-bold font-mono">
               {filteredBrands.length} {filteredBrands.length === 1 ? 'brand' : 'brands'}
             </span>
           </div>
           
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 sm:flex-none">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
                 <i className="fas fa-search text-slate-400 text-xs"></i>
               </span>
               <input
@@ -1495,7 +1545,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 placeholder="Search brand..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full sm:w-auto pl-9 pr-3 py-2 rounded-xl border border-slate-200 outline-none text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm font-medium"
+                className="w-full sm:w-auto pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 outline-none text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm font-medium"
               />
             </div>
             
@@ -1504,7 +1554,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 id="stock-ml-filter"
                 value={mlFilter}
                 onChange={(e) => setMlFilter(e.target.value)}
-                className="w-full sm:w-auto pl-3 pr-8 py-2 rounded-xl border border-slate-200 outline-none text-sm bg-white cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
+                className="w-full sm:w-auto pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-200 outline-none text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
               >
                 <option value="">All Sizes</option>
                 <option value="180ml">180ml</option>
@@ -1514,15 +1564,32 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 <option value="1000ml">1000ml</option>
                 <option value="1ltr">1LTR</option>
               </select>
-              <span className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-                <i className="fas fa-chevron-down text-slate-400 text-[10px]"></i>
+              <span className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
+                <i className="fas fa-chevron-down text-slate-400 text-[9px]"></i>
+              </span>
+            </div>
+
+            <div className="relative flex-1 sm:flex-none">
+              <select
+                id="stock-package-filter"
+                value={packageFilter}
+                onChange={(e) => setPackageFilter(e.target.value)}
+                className="w-full sm:w-auto pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-200 outline-none text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
+              >
+                <option value="">All Packaging</option>
+                <option value="BTL">BTL (Bottle)</option>
+                <option value="TPACK">TPACK (Tetra Pack)</option>
+                <option value="CAN">CAN</option>
+              </select>
+              <span className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
+                <i className="fas fa-chevron-down text-slate-400 text-[9px]"></i>
               </span>
             </div>
 
             {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
               <button 
                 onClick={() => setShowAddBrandModal(true)}
-                className="flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary-dark text-white rounded-xl text-sm font-semibold hover:shadow-md transition-all duration-150 shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
               >
                 <i className="fas fa-plus text-xs"></i> Add Brand
               </button>
@@ -1532,8 +1599,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
 
         {/* Brand Table */}
         <div
-          className="overflow-auto pr-1 border border-slate-100 rounded-xl"
-          style={{ maxHeight: '64vh', WebkitOverflowScrolling: 'touch' }}
+          className="hidden md:block overflow-auto pr-1 border border-slate-100 rounded-xl max-h-dvh-64"
+          style={{ WebkitOverflowScrolling: 'touch' }}
           onWheel={handleWheel}
         >
           {templateLoading ? (
@@ -1588,7 +1655,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                     const actualIdx = originalIdx >= 0 ? originalIdx : idx; // Use original index if found, otherwise use filtered index
 
                     return (
-                    <tr key={idx} className={`hover:bg-slate-50/70 transition-colors ${isHighlighted ? 'bg-amber-50/80 hover:bg-amber-100/80' : ''}`}>
+                    <tr key={idx} className={`hover:bg-slate-50/70 transition-colors ${isHighlighted ? 'bg-amber-50/80 dark:bg-amber-500/10 hover:bg-amber-100/80' : ''}`}>
                       {/* S.No */}
                       <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm">
                         <div className="inline-flex justify-center items-center w-6 h-6 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-500 font-mono">
@@ -1600,14 +1667,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       <td className="px-4 py-3.5 text-left border-b border-slate-100 text-sm max-w-[450px] break-words whitespace-normal">
                         {isReadOnly ? (
                           <div className="font-semibold text-slate-800 text-sm max-w-[380px] break-words leading-tight py-1">
-                            {brand.name}
+                            {brand.name.replace(/\s*-\s*(BTL|TPACK|CAN)$/i, '')}
                           </div>
                         ) : (
                           <input
                             type="text"
                             value={brand.name || ''}
                             onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'name', e.target.value)}
-                            className="w-full excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 focus:outline-none focus:border-primary text-sm font-semibold"
+                            className="w-full excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2 px-3 focus:outline-none focus:border-primary text-sm font-semibold"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'name', 'size')}
@@ -1619,15 +1686,15 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       {/* ML/LTR Size */}
                       <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm">
                         {isReadOnly ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-600 border border-indigo-100 font-mono whitespace-nowrap">
-                            {brand.size || '750ml'}
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 border border-indigo-100 font-mono whitespace-nowrap">
+                            {brand.size || '750ml'}{brand.package_type || brand.packageType ? ` - ${brand.package_type || brand.packageType}` : ''}
                           </span>
                         ) : (
                           <input
                             type="text"
                             value={brand.size || ''}
                             onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'size', e.target.value)}
-                            className="w-16 text-center excel-input text-gray-900 border border-slate-200 rounded-lg py-1.5 px-2 focus:outline-none focus:border-primary text-xs font-bold font-mono"
+                            className="w-16 text-center excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-1.5 px-2 focus:outline-none focus:border-primary text-xs font-bold font-mono"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'size', 'openingBalance')}
@@ -1659,7 +1726,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0"
-                            className="w-24 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            className="w-24 text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'openingBalance', 'purchase')}
@@ -1691,7 +1758,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0"
-                            className="w-24 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            className="w-24 text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'purchase', 'sales')}
@@ -1735,7 +1802,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0"
-                            className="w-24 text-right excel-input text-gray-900 border-2 border-indigo-200 bg-indigo-50/20 focus:bg-white rounded-lg py-2 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300"
+                            className="w-24 text-right excel-input text-gray-900 dark:text-slate-100 border-2 border-indigo-200 bg-indigo-50/20 dark:bg-indigo-500/10 focus:bg-white rounded-lg py-2 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'closingBalance', 'sellingPrice')}
@@ -1768,7 +1835,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0.00"
-                            className="w-28 text-right excel-input text-gray-900 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
+                            className="w-28 text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm"
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'sellingPrice')}
@@ -1778,7 +1845,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       </td>
 
                       {/* Sales Income */}
-                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm text-emerald-600 font-bold font-mono pr-2.5">
+                      <td className="px-4 py-3.5 text-right border-b border-slate-100 text-sm text-emerald-600 dark:text-emerald-400 font-bold font-mono pr-2.5">
                         ₹{(brand.salesIncome ?? 0).toFixed(2)}
                       </td>
 
@@ -1804,6 +1871,215 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             )}
           </div>
 
+          {/* Brand Cards - phone/small-tablet only */}
+          <div className="md:hidden space-y-3">
+            {templateLoading ? (
+              <div className="text-center py-12 text-slate-500 font-medium flex flex-col items-center gap-3">
+                <i className="fas fa-spinner fa-spin text-2xl text-primary"></i>
+                <span>Loading category templates...</span>
+              </div>
+            ) : filteredBrands.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 text-center py-12 text-slate-400 text-sm font-medium">
+                <i className="fas fa-clipboard-list text-2xl text-slate-300"></i>
+                <span>{searchTerm ? 'No brands match your search.' : 'No brands found. Use "+ Add Brand" to setup products.'}</span>
+              </div>
+            ) : (
+              filteredBrands.map((brand, idx) => {
+                const originalIdx = currentBrands.findIndex(b => {
+                  if ((b.brandId || b.id) && (brand.brandId || brand.id)) {
+                    return (b.brandId || b.id) === (brand.brandId || brand.id);
+                  }
+                  return b.name === brand.name && (b.size || '') === (brand.size || '');
+                });
+                const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
+                const isBrandFromModal = !!(brand.brandId || brand.id);
+                const isReadOnly = isViewMode || isBrandFromModal;
+                const actualIdx = originalIdx >= 0 ? originalIdx : idx;
+                const canEdit = !isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'));
+
+                return (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border p-4 space-y-3 ${isHighlighted ? 'border-amber-300 bg-amber-50/60 dark:bg-amber-500/10' : 'border-slate-200 bg-white dark:bg-slate-800'}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="inline-flex justify-center items-center w-6 h-6 mt-1 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-500 font-mono shrink-0">
+                        {idx + 1}
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-2">
+                        {isReadOnly ? (
+                          <div className="font-semibold text-slate-800 text-sm break-words leading-tight">{brand.name.replace(/\s*-\s*(BTL|TPACK|CAN)$/i, '')}</div>
+                        ) : (
+                          <input
+                            type="text"
+                            value={brand.name || ''}
+                            onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'name', e.target.value)}
+                            className="w-full excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2.5 px-3 focus:outline-none focus:border-primary text-sm font-semibold min-h-[40px]"
+                            placeholder="Brand name"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                        {isReadOnly ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 border border-indigo-100 font-mono whitespace-nowrap">
+                            {brand.size || '750ml'}
+                          </span>
+                        ) : (
+                          <input
+                            type="text"
+                            value={brand.size || ''}
+                            onChange={(e) => updateBrandField(activeCategoryName, actualIdx, 'size', e.target.value)}
+                            className="w-24 text-center excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2 px-2 focus:outline-none focus:border-primary text-xs font-bold font-mono min-h-[40px]"
+                            placeholder="ML/LTR"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Opening</label>
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono px-3 py-2.5 bg-slate-50 rounded-lg">{brand.openingBalance || 0}</div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'openingBalance', parsed);
+                                }
+                              }
+                            }}
+                            placeholder="0"
+                            className="w-full text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2.5 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm min-h-[40px]"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Purchase</label>
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono px-3 py-2.5 bg-slate-50 rounded-lg">{brand.purchase || 0}</div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'purchase', parsed);
+                                }
+                              }
+                            }}
+                            placeholder="0"
+                            className="w-full text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2.5 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm min-h-[40px]"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Closing</label>
+                        {isViewMode ? (
+                          <div className="inline-flex items-center justify-end w-full font-bold text-slate-900 font-mono bg-slate-100/60 px-3 py-2.5 rounded-lg border border-slate-200/50">{brand.closingBalance || 0}</div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '' || val === '-') {
+                                updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
+                              } else {
+                                const parsed = parseInt(val, 10);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'closingBalance', parsed);
+                                }
+                              }
+                            }}
+                            placeholder="0"
+                            className="w-full text-right excel-input text-gray-900 dark:text-slate-100 border-2 border-indigo-200 bg-indigo-50/20 dark:bg-indigo-500/10 focus:bg-white rounded-lg py-2.5 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300 min-h-[40px]"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 mb-1">Selling Price</label>
+                        {isViewMode ? (
+                          <div className="text-right font-semibold text-slate-700 font-mono px-3 py-2.5 bg-slate-50 rounded-lg">₹{(brand.sellingPrice || 0).toFixed(2)}</div>
+                        ) : (
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '') {
+                                updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
+                              } else {
+                                const parsed = parseFloat(val);
+                                if (!Number.isNaN(parsed) && parsed >= 0) {
+                                  updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', parsed);
+                                }
+                              }
+                            }}
+                            placeholder="0.00"
+                            className="w-full text-right excel-input text-gray-900 dark:text-slate-100 border border-slate-200 rounded-lg py-2.5 px-3 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all text-sm font-semibold font-mono shadow-sm min-h-[40px]"
+                            onFocus={handleInputFocus}
+                            onBlur={handleInputBlur}
+                            onWheel={(e) => e.preventDefault()}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-sm">
+                      <span className="text-slate-500">Total: <span className="font-bold text-slate-800 font-mono">{brand.total ?? 0}</span></span>
+                      <span className="text-slate-500">Sales: <span className="font-semibold text-slate-700 font-mono">{brand.sales ?? 0}</span></span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono">₹{(brand.salesIncome ?? 0).toFixed(2)}</span>
+                    </div>
+
+                    {canEdit && (
+                      <button
+                        onClick={() => removeBrand(activeCategoryName, actualIdx)}
+                        className="w-full h-11 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white flex items-center justify-center gap-2 transition-all duration-150 border border-rose-100 hover:border-transparent shadow-sm font-semibold text-sm"
+                        aria-label="Remove brand"
+                      >
+                        <i className="fas fa-trash text-xs" aria-hidden="true"></i> Remove Brand
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
           {/* Sales Income Total & Custom Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 pt-5 border-t border-slate-100 bg-slate-50/50 -mx-6 -mb-6 p-6">
             <div className="text-xs text-slate-500 flex items-center gap-1.5 order-2 sm:order-1">
@@ -1815,9 +2091,9 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               </span>
             </div>
             
-            <div className="flex items-center gap-3 order-1 sm:order-2 self-end sm:self-auto bg-white px-4 py-2.5 rounded-xl border border-slate-200/60 shadow-sm shrink-0">
+            <div className="flex items-center gap-3 order-1 sm:order-2 self-end sm:self-auto bg-white dark:bg-slate-800 px-4 py-2.5 rounded-xl border border-slate-200/60 shadow-sm shrink-0">
               <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Sales Income:</span>
-              <span className="text-lg font-bold text-emerald-600 font-mono">
+              <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 font-mono">
                 ₹{getCategorySalesIncome(activeCategoryName || '')?.toFixed(2) ?? '0.00'}
               </span>
             </div>

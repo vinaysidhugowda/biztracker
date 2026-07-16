@@ -6,9 +6,23 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
+// Placeholder values that must never be used in production - this is both the
+// code's own dev fallback below and the value shipped in .env.example, so a
+// naive `cp .env.example .env` produces a "configured" secret that is
+// nonetheless publicly known and provides no security at all.
+const KNOWN_WEAK_JWT_SECRETS = new Set([
+  'your_jwt_secret_change_in_production'
+]);
+
 if (isProduction && !JWT_SECRET) {
   console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET is not set in production environment!');
   console.error('❌ Server cannot start without a secure JWT_SECRET.');
+  process.exit(1);
+}
+
+if (isProduction && JWT_SECRET && KNOWN_WEAK_JWT_SECRETS.has(JWT_SECRET)) {
+  console.error('❌ CRITICAL SECURITY ERROR: JWT_SECRET is set to a known placeholder value!');
+  console.error('❌ Set JWT_SECRET to a unique, random secret before starting in production.');
   process.exit(1);
 }
 

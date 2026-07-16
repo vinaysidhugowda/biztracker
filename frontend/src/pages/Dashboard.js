@@ -69,7 +69,7 @@ const Dashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/30">
+    <div className="flex h-dvh-screen bg-gradient-to-tr from-indigo-50/70 via-blue-50/50 to-purple-50/60">
       {!shouldHideSidebar && (
         <Sidebar
           activePage={activePage}
@@ -78,17 +78,17 @@ const Dashboard = () => {
           setSidebarOpen={setSidebarOpen}
         />
       )}
-      
+
       <main className={`flex-1 overflow-y-auto transition-all duration-300 ${shouldHideSidebar ? 'md:ml-0' : (sidebarOpen ? 'md:ml-0' : 'md:ml-64')}`}>
-        <div className="p-2 sm:p-3 md:p-4 min-h-full">
+        <div className="p-2 sm:p-3 md:p-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pr-[max(0.5rem,env(safe-area-inset-right))] min-h-full">
           {/* Mobile Header */}
-          <div className="md:hidden mb-4 sm:mb-6 flex items-center justify-between bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-lg">
+          <div className="md:hidden mb-4 sm:mb-6 flex items-center justify-between bg-white dark:bg-slate-800 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-lg">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-2 rounded-xl hover:bg-gray-100 transition-all duration-300 btn-hover-scale"
+              className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-300 btn-hover-scale"
               aria-label="Toggle sidebar"
             >
-              <i className="fas fa-bars text-xl sm:text-2xl text-primary"></i>
+              <i className="fas fa-bars text-xl sm:text-2xl text-primary dark:text-accent"></i>
             </button>
             <div className="flex items-center gap-2">
               <div className="w-7 h-7 sm:w-8 sm:h-8 bg-gradient-to-br from-primary to-accent rounded-lg flex items-center justify-center">
@@ -96,8 +96,9 @@ const Dashboard = () => {
               </div>
               <span className="font-bold gradient-text text-sm sm:text-base">BizTracker</span>
             </div>
+
           </div>
-          
+
           {renderPage()}
         </div>
       </main>

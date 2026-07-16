@@ -5,45 +5,43 @@ const { authenticate, requireAdmin, logActivity } = require('../middleware/auth'
 
 const router = express.Router();
 
+// The 3 UI-editable modules this endpoint set manages. Roles can also carry
+// `reports`/`user_management` permissions (granted only via the DB seed) -
+// every query/validator below must stay scoped to this list so an edit here
+// never touches those out-of-scope grants.
+const MANAGED_MODULES = ['daily_business', 'stock_check', 'liter_statement'];
+
 // Get all roles with their permissions
 router.get('/', authenticate, requireAdmin(), async (req, res, next) => {
   try {
-    // Get all roles
-    const rolesResult = await pool.query(
-      'SELECT id, name, description FROM roles ORDER BY name'
+    const result = await pool.query(
+      `SELECT r.id, r.name, r.description, p.module, p.name AS permission_name
+       FROM roles r
+       LEFT JOIN role_permissions rp ON rp.role_id = r.id
+       LEFT JOIN permissions p ON p.id = rp.permission_id
+       ORDER BY r.name, p.module, p.name`
     );
 
-    const roles = [];
-
-    // For each role, get its permissions grouped by module
-    for (const role of rolesResult.rows) {
-      const permissionsResult = await pool.query(
-        `SELECT p.name, p.module, p.description
-         FROM permissions p
-         INNER JOIN role_permissions rp ON p.id = rp.permission_id
-         WHERE rp.role_id = $1
-         ORDER BY p.module, p.name`,
-        [role.id]
-      );
-
-      // Group permissions by module
-      const permissionsByModule = {};
-      permissionsResult.rows.forEach(perm => {
-        if (!permissionsByModule[perm.module]) {
-          permissionsByModule[perm.module] = [];
+    const rolesById = new Map();
+    result.rows.forEach(row => {
+      if (!rolesById.has(row.id)) {
+        rolesById.set(row.id, {
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          permissions: {}
+        });
+      }
+      if (row.module && row.permission_name) {
+        const role = rolesById.get(row.id);
+        if (!role.permissions[row.module]) {
+          role.permissions[row.module] = [];
         }
-        permissionsByModule[perm.module].push(perm.name);
-      });
+        role.permissions[row.module].push(row.permission_name);
+      }
+    });
 
-      roles.push({
-        id: role.id,
-        name: role.name,
-        description: role.description,
-        permissions: permissionsByModule
-      });
-    }
-
-    res.json({ roles });
+    res.json({ roles: Array.from(rolesById.values()) });
   } catch (error) {
     next(error);
   }
@@ -70,8 +68,9 @@ router.get('/:roleId/permissions', authenticate, requireAdmin(), async (req, res
     const allPermissionsResult = await pool.query(
       `SELECT id, name, module, description
        FROM permissions
-       WHERE module IN ('daily_business', 'stock_check', 'liter_statement')
-       ORDER BY module, name`
+       WHERE module = ANY($1::text[])
+       ORDER BY module, name`,
+      [MANAGED_MODULES]
     );
 
     // Get role's current permissions
@@ -85,11 +84,7 @@ router.get('/:roleId/permissions', authenticate, requireAdmin(), async (req, res
     const rolePermissionIds = rolePermissionsResult.rows.map(r => r.permission_id);
 
     // Group permissions by module and mark which are assigned
-    const permissionsByModule = {
-      daily_business: [],
-      stock_check: [],
-      liter_statement: []
-    };
+    const permissionsByModule = Object.fromEntries(MANAGED_MODULES.map(m => [m, []]));
 
     allPermissionsResult.rows.forEach(perm => {
       permissionsByModule[perm.module].push({
@@ -120,9 +115,7 @@ router.put('/:roleId/permissions',
   logActivity,
   [
     body('permissions').isObject().withMessage('Permissions object is required'),
-    body('permissions.daily_business').optional().isArray(),
-    body('permissions.stock_check').optional().isArray(),
-    body('permissions.liter_statement').optional().isArray()
+    ...MANAGED_MODULES.map(module => body(`permissions.${module}`).optional().isArray())
   ],
   async (req, res, next) => {
     try {
@@ -181,8 +174,8 @@ router.put('/:roleId/permissions',
         `SELECT id, name, module
          FROM permissions
          WHERE name = ANY($1::text[])
-         AND module IN ('daily_business', 'stock_check', 'liter_statement')`,
-        [permissionNames]
+         AND module = ANY($2::text[])`,
+        [permissionNames, MANAGED_MODULES]
       );
 
       const permissionIds = permissionIdsResult.rows.map(p => p.id);
@@ -205,10 +198,17 @@ router.put('/:roleId/permissions',
       try {
         await client.query('BEGIN');
 
-        // Remove all existing permissions for this role
+        // Remove this role's existing permissions for the modules this
+        // endpoint manages only - must NOT touch reports/user_management
+        // grants, which aren't part of this payload and would otherwise be
+        // silently wiped on every edit.
         const deleteResult = await client.query(
-          'DELETE FROM role_permissions WHERE role_id = $1',
-          [roleId]
+          `DELETE FROM role_permissions
+           WHERE role_id = $1
+           AND permission_id IN (
+             SELECT id FROM permissions WHERE module = ANY($2::text[])
+           )`,
+          [roleId, MANAGED_MODULES]
         );
 
         // Add new permissions

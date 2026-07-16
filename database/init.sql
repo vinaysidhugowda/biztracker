@@ -92,20 +92,37 @@ CREATE TABLE IF NOT EXISTS stock_categories (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Brands Table
-CREATE TABLE IF NOT EXISTS brands (
+-- User Brands Table (User-Owned)
+CREATE TABLE IF NOT EXISTS user_brands (
     id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     category_id INTEGER REFERENCES stock_categories(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
-    current_count INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(category_id, name)
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, category_id, name)
 );
 
--- Stock Entries Table
+-- Brand Variants Table
+CREATE TABLE IF NOT EXISTS brand_variants (
+    id SERIAL PRIMARY KEY,
+    brand_id INTEGER REFERENCES user_brands(id) ON DELETE CASCADE,
+    size VARCHAR(50) NOT NULL,
+    package_type VARCHAR(50) NOT NULL,
+    default_ob INTEGER DEFAULT 0,
+    current_count INTEGER DEFAULT 0,
+    invoice_price DECIMAL(15,2) DEFAULT 0,
+    mrp_price DECIMAL(15,2) DEFAULT 0,
+    selling_price DECIMAL(15,2) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(brand_id, size, package_type)
+);
+
+-- Stock Entries Table (references brand_variants.id)
 CREATE TABLE IF NOT EXISTS stock_entries (
     id SERIAL PRIMARY KEY,
-    brand_id INTEGER REFERENCES brands(id) ON DELETE CASCADE,
+    brand_id INTEGER REFERENCES brand_variants(id) ON DELETE CASCADE,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     count INTEGER NOT NULL,
     entry_date DATE NOT NULL,
@@ -159,6 +176,12 @@ CREATE INDEX IF NOT EXISTS idx_stock_entries_user_date ON stock_entries(user_id,
 CREATE INDEX IF NOT EXISTS idx_liter_statements_user_month_year ON liter_statements(user_id, month, year);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_user_date ON activity_logs(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_brands_category ON brands(category_id);
+-- CONCURRENTLY avoids locking these frequently-joined tables while the index
+-- builds on an existing populated database; safe here because migrate.js
+-- runs each statement in this file via its own separate pool.query() call
+-- rather than one wrapping transaction.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_statement_items_statement_id ON statement_items(statement_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_stock_entries_brand_id ON stock_entries(brand_id);
 
 -- Insert Default Roles
 INSERT INTO roles (name, description) VALUES
@@ -243,12 +266,12 @@ EXCEPTION
     WHEN duplicate_object THEN NULL;
 END$$;
 
--- Persist user-level stock brand selections
+-- Persist user-level stock brand selections (references brand_variants)
 CREATE TABLE IF NOT EXISTS user_stock_brand_preferences (
     id SERIAL PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     category_id INTEGER REFERENCES stock_categories(id) ON DELETE CASCADE,
-    brand_id INTEGER REFERENCES brands(id) ON DELETE CASCADE,
+    brand_id INTEGER REFERENCES brand_variants(id) ON DELETE CASCADE,
     sort_order INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -258,14 +281,6 @@ CREATE TABLE IF NOT EXISTS user_stock_brand_preferences (
 
 CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_user ON user_stock_brand_preferences(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_cat ON user_stock_brand_preferences(user_id, category_id);
-
--- Extend brands table with additional fields
-ALTER TABLE brands 
-ADD COLUMN IF NOT EXISTS size VARCHAR(50) DEFAULT '750ml',
-ADD COLUMN IF NOT EXISTS ob INTEGER DEFAULT 0,
-ADD COLUMN IF NOT EXISTS invoice_price DECIMAL(15,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS mrp_price DECIMAL(15,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS selling_price DECIMAL(15,2) DEFAULT 0;
 
 -- Insert Default Stock Categories (Only 10 categories)
 INSERT INTO stock_categories (name, description) VALUES

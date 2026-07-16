@@ -1,18 +1,29 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../utils/api';
 import { useToast } from '../context/ToastContext';
 import Button from './common/Button';
 import { LoadingState } from './common/Spinner';
-import EmptyState from './common/EmptyState';
 
 const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds = [] }) => {
   const toast = useToast();
-  const [brands, setBrands] = useState([]);
-  const [selectedBrands, setSelectedBrands] = useState([]);
+  const suggestionRef = useRef(null);
+
+  const [categories, setCategories] = useState([]);
+  const [customBrands, setCustomBrands] = useState([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [mlFilter, setMlFilter] = useState('');
+
+  // Form Fields
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [brandName, setBrandName] = useState('');
+  const [packageType, setPackageType] = useState('BTL');
+  
+  // Multiple Size state (standard sizes only)
+  const standardSizes = ['90ml', '180ml', '375ml', '500ml', '750ml', '1000ml', '1ltr'];
+  const [selectedSizes, setSelectedSizes] = useState(['180ml']);
+
+  // Autocomplete Suggestions
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -21,207 +32,265 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
+  // Fetch categories and custom brands on open
   useEffect(() => {
-    if (isOpen && categoryId) {
-      fetchBrands();
-      setSelectedBrands([]);
-      setSearchTerm('');
+    if (isOpen) {
+      setSelectedCategory(categoryId ? categoryId.toString() : '');
+      fetchCategories();
+      fetchCustomBrands();
+      // Reset form
+      setBrandName('');
+      setSelectedSizes(['180ml']);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, categoryId]);
 
-  const fetchBrands = async () => {
-    if (!categoryId) return;
+  // Handle click outside suggestions to close them
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (suggestionRef.current && !suggestionRef.current.contains(event.target)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
+  const fetchCategories = async () => {
+    try {
+      const response = await api.get('/stock/categories');
+      const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER'];
+      const allCategories = response.data.categories || [];
+      const ordered = categoryOrder
+        .map(name => allCategories.find(c => c.name === name))
+        .filter(Boolean);
+      setCategories(ordered);
+    } catch (error) {
+      console.error('Error fetching categories:', error);
+      toast.error('Failed to load categories');
+    }
+  };
+
+  const fetchCustomBrands = async () => {
     setLoading(true);
     try {
-      const excludeIdsParam = excludeBrandIds.length > 0 ? excludeBrandIds.join(',') : '';
-      const url = `/stock/categories/${categoryId}/brands-for-selection${excludeIdsParam ? `?excludeIds=${excludeIdsParam}` : ''}`;
-
-      const response = await api.get(url);
-      setBrands(response.data.brands || []);
+      const response = await api.get('/stock/custom-brands');
+      setCustomBrands(response.data.brands || []);
     } catch (error) {
-      console.error('Error fetching brands:', error);
-      toast.error('Failed to load brands');
+      console.error('Error fetching custom brands:', error);
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleBrandSelection = (brand) => {
-    setSelectedBrands(prev => {
-      const exists = prev.find(sb => sb.id === brand.id);
-      if (exists) {
-        return prev.filter(sb => sb.id !== brand.id);
-      } else {
-        return [...prev, brand];
-      }
-    });
+  // Get matching brand name suggestions based on category
+  const filteredSuggestions = customBrands
+    .filter(b => b.category_id === parseInt(selectedCategory, 10))
+    .map(b => b.name)
+    .filter((name, index, self) => self.indexOf(name) === index) // Unique names
+    .filter(name => name.toLowerCase().includes(brandName.toLowerCase()));
+
+  const toggleSizeSelection = (size) => {
+    setSelectedSizes(prev =>
+      prev.includes(size) ? prev.filter(s => s !== size) : [...prev, size]
+    );
   };
 
-  const isBrandSelected = (brandId) => {
-    return selectedBrands.some(sb => sb.id === brandId);
-  };
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
-  const handleSubmit = async () => {
-    if (selectedBrands.length === 0) {
-      toast.error('Please select at least one brand');
+    if (!selectedCategory) {
+      toast.error('Please select a category');
+      return;
+    }
+    if (!brandName.trim()) {
+      toast.error('Please enter a brand name');
+      return;
+    }
+    if (selectedSizes.length === 0) {
+      toast.error('Please select at least one size/ML variant');
+      return;
+    }
+    if (!packageType) {
+      toast.error('Please select a packaging type');
       return;
     }
 
     setSubmitting(true);
     try {
-      if (onSuccess) {
-        await onSuccess(selectedBrands);
+      const payload = {
+        categoryId: parseInt(selectedCategory, 10),
+        name: brandName.trim(),
+        sizes: selectedSizes,
+        packageType
+      };
+
+      const response = await api.post('/stock/custom-brands', payload);
+      
+      if (onSuccess && response.data.variants) {
+        onSuccess(response.data.variants);
       }
-      onClose?.();
+      
+      toast.success(response.data.message || 'Custom brand variants created successfully!');
+      onClose();
     } catch (error) {
-      console.error('Error adding brands:', error);
-      toast.error('Failed to add brands');
+      console.error('Error creating custom brand:', error);
+      const errorMsg = error.response?.data?.error || 'Failed to create custom brand';
+      toast.error(errorMsg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const filteredBrands = brands.filter(brand => {
-    const matchesSearch = brand.name.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesMl = !mlFilter || (brand.size && brand.size.toLowerCase().includes(mlFilter.toLowerCase()));
-    return matchesSearch && matchesMl;
-  });
-
-  // Get unique ML values from brands for filter dropdown
-  const uniqueMlValues = [...new Set(brands.map(b => b.size).filter(Boolean))].sort();
-
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-brand-modal-title"
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col slide-in"
+        className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col slide-in border border-transparent dark:border-slate-700"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-4 border-b border-gray-200">
-          <div className="flex justify-between items-center mb-3">
-            <h2 id="add-brand-modal-title" className="text-lg font-bold text-gray-800">
-              Add Brands to Stock Check
-            </h2>
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition-all text-xl font-bold"
-              aria-label="Close"
-            >
-              &times;
-            </button>
-          </div>
+        <div className="p-5 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center shrink-0">
+          <h2 id="add-brand-modal-title" className="text-xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <i className="fas fa-plus-circle text-primary dark:text-accent"></i> Create Custom Brand Variant
+          </h2>
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition-all text-xl font-bold"
+            aria-label="Close"
+          >
+            &times;
+          </button>
+        </div>
 
-          {/* Search and Filters */}
-          <div className="flex gap-2 mb-3 flex-wrap">
-            <label htmlFor="add-brand-search" className="sr-only">Search brands</label>
-            <input
-              id="add-brand-search"
-              type="text"
-              placeholder="Search brands..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="flex-1 min-w-[150px] px-3.5 py-2.5 rounded-lg border-2 border-gray-200 outline-none text-sm min-h-[40px] focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all"
-            />
-            <label htmlFor="add-brand-ml-filter" className="sr-only">Filter by size</label>
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+          {loading && (
+            <div className="absolute inset-0 bg-white/70 dark:bg-slate-800/70 z-10 flex items-center justify-center rounded-2xl">
+              <LoadingState label="Loading custom brands..." />
+            </div>
+          )}
+
+          {/* Category Dropdown */}
+          <div className="space-y-1">
+            <label htmlFor="modal-category" className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Category
+            </label>
             <select
-              id="add-brand-ml-filter"
-              value={mlFilter}
-              onChange={(e) => setMlFilter(e.target.value)}
-              className="px-3.5 py-2.5 rounded-lg border-2 border-gray-200 outline-none text-sm min-w-[120px] bg-white cursor-pointer min-h-[40px] focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all"
+              id="modal-category"
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              disabled
+              className="w-full px-3.5 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 outline-none text-sm cursor-not-allowed font-semibold"
             >
-              <option value="">All ML/LTR</option>
-              {uniqueMlValues.map(ml => (
-                <option key={ml} value={ml}>{ml}</option>
+              <option value="">Select Category</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
               ))}
             </select>
           </div>
 
-          <p className="text-xs text-gray-500">
-            {selectedBrands.length} brand(s) selected
-            {excludeBrandIds.length > 0 && (
-              <span className="ml-2 text-amber-600">
-                <i className="fas fa-info-circle" aria-hidden="true"></i> {excludeBrandIds.length} brand(s) already added
-              </span>
-            )}
-          </p>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {loading ? (
-            <LoadingState label="Loading brands..." />
-          ) : filteredBrands.length === 0 ? (
-            <EmptyState
-              icon="fa-wine-bottle"
-              title={searchTerm ? 'No brands match your search' : 'No brands available for this category'}
+          {/* Brand Name Input + Auto-suggest */}
+          <div className="space-y-1 relative" ref={suggestionRef}>
+            <label htmlFor="modal-brand-name" className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Brand Name
+            </label>
+            <input
+              id="modal-brand-name"
+              type="text"
+              placeholder="e.g. FARMERS BRANDY"
+              value={brandName}
+              onChange={(e) => {
+                setBrandName(e.target.value);
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              className="w-full px-3.5 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none text-sm focus:border-primary dark:focus:border-accent transition-all font-semibold"
+              autoComplete="off"
             />
-          ) : (
-            <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
-              {filteredBrands.map((brand) => {
-                const isHighlighted = searchTerm && brand.name.toLowerCase().includes(searchTerm.toLowerCase());
-                const isExcluded = excludeBrandIds.includes(brand.id);
-                const selected = isBrandSelected(brand.id);
-
-                return (
-                  <label
-                    key={brand.id}
-                    className={`flex items-center p-3 rounded-lg border-2 transition-all ${
-                      isExcluded ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-                    } ${
-                      selected
-                        ? 'border-primary bg-primary/5'
-                        : isExcluded || isHighlighted
-                          ? 'border-amber-400 bg-amber-50'
-                          : 'border-gray-200 bg-white hover:border-gray-400'
-                    }`}
+            {/* Suggestions list */}
+            {showSuggestions && brandName && filteredSuggestions.length > 0 && (
+              <div className="absolute left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-20">
+                {filteredSuggestions.map((suggestion, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setBrandName(suggestion);
+                      setShowSuggestions(false);
+                    }}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm text-slate-700 dark:text-slate-300 font-semibold"
                   >
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => !isExcluded && toggleBrandSelection(brand)}
-                      disabled={isExcluded}
-                      className="mr-3 w-4 h-4 accent-primary shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <span className="text-sm font-medium text-gray-800 block truncate">
-                        {brand.name}
-                      </span>
-                      {brand.size && (
-                        <span className="text-xs text-gray-500 block mt-0.5">
-                          {brand.size}
-                        </span>
-                      )}
-                      {isExcluded && (
-                        <span className="text-[11px] text-amber-600 font-semibold block mt-1">
-                          <i className="fas fa-exclamation-triangle" aria-hidden="true"></i> Already added
-                        </span>
-                      )}
-                    </div>
-                  </label>
-                );
-              })}
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Packaging Type */}
+          <div className="space-y-1">
+            <label htmlFor="modal-package-type" className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Packaging Type
+            </label>
+            <select
+              id="modal-package-type"
+              value={packageType}
+              onChange={(e) => setPackageType(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-lg border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none text-sm focus:border-primary dark:focus:border-accent transition-all cursor-pointer font-semibold"
+            >
+              <option value="BTL">BTL (Bottle)</option>
+              <option value="TPACK">TPACK (Tetra Pack)</option>
+              <option value="CAN">CAN</option>
+            </select>
+          </div>
+
+          {/* Sizes Checkboxes grid */}
+          <div className="space-y-2">
+            <span className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Sizes / ML Options (Select Multiple)
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {standardSizes.map((size) => (
+                <label
+                  key={size}
+                  className={`flex items-center gap-2 p-2.5 rounded-lg border transition-all cursor-pointer text-sm font-semibold select-none ${
+                    selectedSizes.includes(size)
+                      ? 'border-primary bg-primary/5 text-primary dark:border-accent dark:bg-accent/10 dark:text-accent'
+                      : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedSizes.includes(size)}
+                    onChange={() => toggleSizeSelection(size)}
+                    className="w-4 h-4 rounded text-primary focus:ring-primary dark:text-accent dark:focus:ring-accent accent-primary dark:accent-accent shrink-0"
+                  />
+                  <span className="truncate">{size}</span>
+                </label>
+              ))}
             </div>
-          )}
-        </div>
+          </div>
+        </form>
 
         {/* Footer */}
-        <div className="p-4 border-t border-gray-200 flex justify-end gap-2.5 flex-wrap">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSubmit} loading={submitting} disabled={selectedBrands.length === 0}>
-            {submitting ? 'Adding...' : `Add ${selectedBrands.length} Brand(s)`}
+        <div className="p-5 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3 shrink-0">
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} loading={submitting} disabled={submitting}>
+            {submitting ? 'Creating...' : 'Create Variant(s)'}
           </Button>
         </div>
       </div>

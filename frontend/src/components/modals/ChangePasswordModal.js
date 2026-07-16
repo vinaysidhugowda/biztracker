@@ -119,35 +119,35 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 py-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 py-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="change-password-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-800 shadow-2xl max-h-dvh-90 flex flex-col border border-transparent dark:border-slate-700"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-6 flex items-center justify-between">
+        <div className="p-6 pb-0 mb-6 flex items-center justify-between shrink-0">
           <div>
-            <h2 id="change-password-title" className="text-2xl font-bold text-gray-800">
+            <h2 id="change-password-title" className="text-2xl font-bold text-slate-800 dark:text-slate-100">
               Change Password
             </h2>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
               Update your {roleLabel}. You will be logged out after saving.
             </p>
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl bg-gray-100 p-2 text-gray-500 hover:bg-gray-200"
+            className="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center"
             aria-label="Close change password modal"
           >
             <i className="fas fa-times" aria-hidden="true"></i>
           </button>
         </div>
 
-        <form className="space-y-4" onSubmit={handleSubmit}>
+        <form className="space-y-4 px-6 pb-6 overflow-y-auto" onSubmit={handleSubmit}>
           <FormField label="Current Password" htmlFor="currentPassword" error={fieldErrors.currentPassword}>
             <Input
               id="currentPassword"
@@ -191,13 +191,13 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
           </FormField>
 
           {serverError && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600" role="alert">
+            <div className="rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400" role="alert">
               {serverError}
             </div>
           )}
 
           {successMessage && (
-            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-600" role="status">
+            <div className="rounded-xl border border-green-200 dark:border-emerald-500/30 bg-green-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-green-600 dark:text-emerald-400" role="status">
               {successMessage}
             </div>
           )}

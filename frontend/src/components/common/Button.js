@@ -7,9 +7,9 @@ const VARIANTS = {
   // Recognizable action colors reused across record tables (view/edit/export)
   info: 'bg-gradient-to-r from-blue-500 to-cyan-500 text-white shadow-md hover:shadow-lg',
   purple: 'bg-gradient-to-r from-purple-500 to-indigo-500 text-white shadow-md hover:shadow-lg',
-  secondary: 'bg-gray-100 text-gray-700 hover:bg-gray-200',
-  outline: 'bg-white border-2 border-gray-200 text-gray-700 hover:border-primary/40 hover:text-primary',
-  ghost: 'bg-transparent text-gray-600 hover:bg-gray-100'
+  secondary: 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600',
+  outline: 'bg-white border-2 border-slate-200 text-slate-700 hover:border-primary/40 hover:text-primary dark:bg-slate-800 dark:border-slate-600 dark:text-slate-200 dark:hover:border-accent/50 dark:hover:text-accent',
+  ghost: 'bg-transparent text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700/60'
 };
 
 const SIZES = {
@@ -38,7 +38,7 @@ const Button = React.forwardRef(({
       ref={ref}
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none ${VARIANTS[variant] || VARIANTS.primary} ${SIZES[size] || SIZES.md} ${fullWidth ? 'w-full' : ''} ${className}`}
+      className={`inline-flex items-center justify-center font-semibold transition-all duration-200 whitespace-nowrap active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:focus-visible:ring-accent/50 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:active:scale-100 ${VARIANTS[variant] || VARIANTS.primary} ${SIZES[size] || SIZES.md} ${fullWidth ? 'w-full' : ''} ${className}`}
       {...rest}
     >
       {loading ? (

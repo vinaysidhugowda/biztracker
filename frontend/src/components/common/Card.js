@@ -9,7 +9,7 @@ const PADDING = {
 
 const Card = ({ children, padding = 'md', hover = false, className = '', ...rest }) => (
   <div
-    className={`bg-white rounded-2xl sm:rounded-3xl shadow-xl border border-gray-100 ${PADDING[padding] || PADDING.md} ${hover ? 'card-hover' : ''} ${className}`}
+    className={`bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl shadow-xl shadow-slate-900/[0.04] dark:shadow-black/20 border border-slate-100 dark:border-slate-700 ${PADDING[padding] || PADDING.md} ${hover ? 'card-hover' : ''} ${className}`}
     {...rest}
   >
     {children}

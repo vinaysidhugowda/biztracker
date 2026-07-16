@@ -8,7 +8,7 @@ const SIZES = {
 
 export const Spinner = ({ size = 'md', className = '' }) => (
   <div
-    className={`inline-block rounded-full border-primary border-t-transparent animate-spin ${SIZES[size] || SIZES.md} ${className}`}
+    className={`inline-block rounded-full border-primary dark:border-accent border-t-transparent animate-spin ${SIZES[size] || SIZES.md} ${className}`}
     role="status"
     aria-label="Loading"
   ></div>
@@ -17,7 +17,7 @@ export const Spinner = ({ size = 'md', className = '' }) => (
 export const LoadingState = ({ label = 'Loading...' }) => (
   <div className="flex flex-col items-center justify-center py-16 gap-3">
     <Spinner size="lg" />
-    <p className="text-gray-500 text-sm font-medium">{label}</p>
+    <p className="text-slate-500 dark:text-slate-400 text-sm font-medium">{label}</p>
   </div>
 );
 

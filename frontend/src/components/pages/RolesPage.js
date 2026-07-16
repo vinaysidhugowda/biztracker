@@ -6,7 +6,7 @@ import PageHeader from '../common/PageHeader';
 import Card from '../common/Card';
 import Button from '../common/Button';
 import Badge from '../common/Badge';
-import { LoadingState } from '../common/Spinner';
+import { CardSkeleton } from '../common/Skeleton';
 
 const RolesPage = () => {
   const { isAdmin } = useAuth();
@@ -92,8 +92,8 @@ const RolesPage = () => {
   if (!isAdmin) {
     return (
       <div className="max-w-7xl mx-auto px-2 sm:px-3">
-        <Card className="!border-red-200 bg-red-50" padding="sm">
-          <p className="text-red-600 font-medium text-sm">
+        <Card className="!border-red-200 dark:!border-red-500/30 bg-red-50 dark:bg-red-500/10" padding="sm">
+          <p className="text-red-600 dark:text-red-400 font-medium text-sm">
             <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
             Access denied. Admin privileges required.
           </p>
@@ -111,8 +111,8 @@ const RolesPage = () => {
       />
 
       {error && (
-        <Card className="!border-red-200 bg-red-50 mb-6" padding="sm">
-          <p className="text-red-600 font-medium text-sm" role="alert">
+        <Card className="!border-red-200 dark:!border-red-500/30 bg-red-50 dark:bg-red-500/10 mb-6" padding="sm">
+          <p className="text-red-600 dark:text-red-400 font-medium text-sm" role="alert">
             <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
             {error}
           </p>
@@ -120,7 +120,7 @@ const RolesPage = () => {
       )}
 
       {loading ? (
-        <LoadingState label="Loading roles..." />
+        <CardSkeleton count={2} className="sm:grid-cols-2 lg:grid-cols-2" />
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
@@ -139,11 +139,11 @@ const RolesPage = () => {
                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center shadow-lg ${
                         role.name === 'Manager'
                           ? 'bg-gradient-to-br from-primary to-primary-dark'
-                          : 'bg-gradient-to-br from-gray-500 to-gray-600'
+                          : 'bg-gradient-to-br from-slate-500 to-slate-600'
                       }`}>
                         <i className="fas fa-user-shield text-white text-xl" aria-hidden="true"></i>
                       </div>
-                      <h3 className="text-2xl font-bold text-gray-800">{role.name}</h3>
+                      <h3 className="text-2xl font-bold text-slate-800 dark:text-slate-100">{role.name}</h3>
                     </div>
                     <Button size="sm" icon="fa-edit" onClick={() => handleEditClick(role)} aria-label={`Edit ${role.name} permissions`}>
                       Edit
@@ -167,7 +167,7 @@ const RolesPage = () => {
 
                       return (
                         <div key={moduleKey}>
-                          <h4 className="text-sm font-bold text-gray-600 mb-2 flex items-center gap-2">
+                          <h4 className="text-sm font-bold text-slate-600 dark:text-slate-300 mb-2 flex items-center gap-2">
                             <i className={iconMap[moduleKey]} aria-hidden="true"></i>
                             {moduleName}
                           </h4>

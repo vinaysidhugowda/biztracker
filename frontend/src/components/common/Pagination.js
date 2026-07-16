@@ -23,7 +23,7 @@ const Pagination = ({ currentPage, totalPages, onPageChange, className = '' }) =
       <button
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
-        className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-white border border-gray-200 text-gray-600 hover:bg-primary hover:text-white hover:border-primary transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-gray-600 flex items-center justify-center shadow-sm"
+        className="w-10 h-10 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-primary hover:text-white hover:border-primary transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-600 dark:disabled:hover:text-slate-300 flex items-center justify-center shadow-sm"
         aria-label="Previous page"
       >
         <i className="fas fa-chevron-left text-xs"></i>
@@ -31,16 +31,16 @@ const Pagination = ({ currentPage, totalPages, onPageChange, className = '' }) =
 
       {pages.map((page, idx) =>
         page === '...' ? (
-          <span key={`ellipsis-${idx}`} className="px-1.5 sm:px-2 text-gray-400 text-sm">&hellip;</span>
+          <span key={`ellipsis-${idx}`} className="px-1.5 sm:px-2 text-slate-400 dark:text-slate-500 text-sm">&hellip;</span>
         ) : (
           <button
             key={page}
             onClick={() => onPageChange(page)}
             aria-current={page === currentPage ? 'page' : undefined}
-            className={`min-w-[2.25rem] h-9 sm:h-10 px-2 sm:px-3 rounded-lg sm:rounded-xl text-sm font-semibold transition-all duration-200 shadow-sm ${
+            className={`min-w-[2.5rem] h-10 px-2 sm:px-3 rounded-lg sm:rounded-xl text-sm font-semibold transition-all duration-200 shadow-sm ${
               page === currentPage
                 ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-primary/30'
-                : 'bg-white border border-gray-200 text-gray-600 hover:border-primary/40 hover:text-primary'
+                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-primary/40 hover:text-primary'
             }`}
           >
             {page}
@@ -51,7 +51,7 @@ const Pagination = ({ currentPage, totalPages, onPageChange, className = '' }) =
       <button
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage === totalPages}
-        className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-white border border-gray-200 text-gray-600 hover:bg-primary hover:text-white hover:border-primary transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-gray-600 flex items-center justify-center shadow-sm"
+        className="w-10 h-10 rounded-lg sm:rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-primary hover:text-white hover:border-primary transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white dark:disabled:hover:bg-slate-800 disabled:hover:text-slate-600 dark:disabled:hover:text-slate-300 flex items-center justify-center shadow-sm"
         aria-label="Next page"
       >
         <i className="fas fa-chevron-right text-xs"></i>

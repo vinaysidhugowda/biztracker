@@ -16,7 +16,7 @@ const CreateUserPage = ({ onBack }) => {
       <div className="flex items-center gap-3 sm:gap-4 mb-6 md:mb-8">
         <button
           onClick={handleBack}
-          className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 transition-all duration-300 flex items-center justify-center btn-hover-scale shrink-0"
+          className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white transition-all duration-300 flex items-center justify-center btn-hover-scale shrink-0"
           aria-label="Back to users"
         >
           <i className="fas fa-arrow-left" aria-hidden="true"></i>
@@ -28,7 +28,7 @@ const CreateUserPage = ({ onBack }) => {
             </span>
             Create New User
           </h1>
-          <p className="text-gray-600 ml-0 sm:ml-14 md:ml-16 text-sm sm:text-base mt-1">Add a new user with role-based permissions</p>
+          <p className="text-slate-600 dark:text-slate-400 ml-0 sm:ml-14 md:ml-16 text-sm sm:text-base mt-1">Add a new user with role-based permissions</p>
         </div>
       </div>
 

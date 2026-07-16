@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
 import Card from '../common/Card';
 import EmptyState from '../common/EmptyState';
-import { Spinner } from '../common/Spinner';
+import { Skeleton } from '../common/Skeleton';
 
 const DashboardPage = ({ onNavigate }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -317,7 +317,7 @@ const DashboardPage = ({ onNavigate }) => {
           } ${
             isToday
               ? 'bg-gradient-to-br from-primary to-primary-dark text-white font-bold shadow-md scale-105 ring-2 ring-primary/40'
-              : 'bg-white hover:bg-gradient-to-br hover:from-primary/10 hover:to-accent/10 border border-slate-200/80 hover:border-primary/30 hover:shadow-md'
+              : 'bg-white dark:bg-slate-800 hover:bg-gradient-to-br hover:from-primary/10 hover:to-accent/10 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:border-primary/30 hover:shadow-md'
           }`}
         >
           <div className="text-sm sm:text-base md:text-lg font-semibold mb-0.5 sm:mb-1">{day}</div>
@@ -350,7 +350,7 @@ const DashboardPage = ({ onNavigate }) => {
   return (
     <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 px-2 sm:px-3">
       {/* Welcome Header */}
-      <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 rounded-2xl sm:rounded-3xl p-6 sm:p-8 md:p-10 text-white shadow-2xl relative overflow-hidden">
+      <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 rounded-2xl sm:rounded-3xl p-6 sm:p-8 md:p-10 landscape-compact text-white shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32"></div>
         <div className="relative z-10">
           <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold mb-2 sm:mb-3">Welcome to Dashboard</h1>
@@ -368,14 +368,14 @@ const DashboardPage = ({ onNavigate }) => {
             <button
               onClick={prevMonth}
               aria-label="Previous month"
-              className="w-12 h-12 rounded-xl bg-gradient-to-br from-gray-100 to-gray-200 border border-gray-300 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
+              className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-700 dark:to-slate-600 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
             >
               <i className="fas fa-chevron-left" aria-hidden="true"></i>
             </button>
             <button
               onClick={nextMonth}
               aria-label="Next month"
-              className="w-12 h-12 rounded-xl bg-gradient-to-br from-gray-100 to-gray-200 border border-gray-300 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
+              className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-700 dark:to-slate-600 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:from-primary hover:to-primary-dark hover:text-white hover:border-primary transition-all duration-300 flex items-center justify-center shadow-sm hover:shadow-lg btn-hover-lift"
             >
               <i className="fas fa-chevron-right" aria-hidden="true"></i>
             </button>
@@ -384,7 +384,7 @@ const DashboardPage = ({ onNavigate }) => {
 
         <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 sm:mb-3">
           {weekdays.map(day => (
-            <div key={day} className="text-center font-bold py-2 sm:py-3 text-xs sm:text-sm uppercase text-slate-500 bg-slate-50 rounded-lg border border-slate-100">
+            <div key={day} className="text-center font-bold py-2 sm:py-3 text-xs sm:text-sm uppercase text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-700/50 rounded-lg border border-slate-100 dark:border-slate-700">
               {day}
             </div>
           ))}
@@ -392,10 +392,9 @@ const DashboardPage = ({ onNavigate }) => {
 
         <div className="grid grid-cols-7 gap-1 sm:gap-2">
           {loadingEntries ? (
-            <div className="col-span-7 flex flex-col items-center justify-center py-12 gap-3">
-              <Spinner size="lg" />
-              <p className="text-gray-600 text-sm font-medium">Loading calendar entries...</p>
-            </div>
+            Array.from({ length: 35 }).map((_, i) => (
+              <Skeleton key={i} className="h-14 sm:h-20 md:h-24 rounded-lg sm:rounded-xl" />
+            ))
           ) : (
             renderCalendar()
           )}
@@ -405,7 +404,7 @@ const DashboardPage = ({ onNavigate }) => {
       {/* Date Modal */}
       {showDateModal && selectedDate && (
         <div 
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" 
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
           onClick={() => setShowDateModal(false)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -417,17 +416,17 @@ const DashboardPage = ({ onNavigate }) => {
           aria-modal="true"
           aria-labelledby="date-modal-title"
         >
-          <div className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl max-h-dvh-90 overflow-y-auto border border-transparent dark:border-slate-700" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-between items-center mb-4 sm:mb-6">
               <h3 id="date-modal-title" className="text-xl sm:text-2xl font-bold gradient-text">
                 {selectedDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
               </h3>
               <button
                 onClick={() => setShowDateModal(false)}
-                className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors"
+                className="w-10 h-10 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 flex items-center justify-center transition-colors"
                 aria-label="Close modal"
               >
-                <i className="fas fa-times text-gray-600"></i>
+                <i className="fas fa-times text-slate-600 dark:text-slate-300"></i>
               </button>
             </div>
             
@@ -468,7 +467,7 @@ const DashboardPage = ({ onNavigate }) => {
                 
                 if (modules.length === 0) {
                   return (
-                    <div className="text-center py-8 text-gray-500">
+                    <div className="text-center py-8 text-slate-500 dark:text-slate-400">
                       <i className="fas fa-inbox text-4xl mb-2"></i>
                       <p>No entries for this date</p>
                     </div>
@@ -528,7 +527,7 @@ const DashboardPage = ({ onNavigate }) => {
             activities.map((activity, index) => (
               <div
                 key={activity.id || index}
-                className="flex justify-between items-center p-5 bg-gradient-to-r from-gray-50 to-white rounded-2xl hover:from-primary/5 hover:to-accent/5 transition-all duration-300 border border-gray-200 hover:border-primary/30 card-hover group"
+                className="flex justify-between items-center p-5 bg-gradient-to-r from-slate-50 to-white dark:from-slate-800 dark:to-slate-800/60 rounded-2xl hover:from-primary/5 hover:to-accent/5 transition-all duration-300 border border-slate-200 dark:border-slate-700 hover:border-primary/30 card-hover group"
               >
                 <div className="flex items-center gap-4">
                   <div className={`w-12 h-12 rounded-xl flex items-center justify-center shadow-lg ${
@@ -545,8 +544,8 @@ const DashboardPage = ({ onNavigate }) => {
                     } text-white text-lg`}></i>
                   </div>
                   <div>
-                    <div className="font-bold text-lg text-gray-800 group-hover:text-primary transition-colors">{activity.title}</div>
-                    <div className="text-sm text-gray-600 flex items-center gap-2 mt-1">
+                    <div className="font-bold text-lg text-slate-800 dark:text-slate-100 group-hover:text-primary dark:group-hover:text-accent transition-colors">{activity.title}</div>
+                    <div className="text-sm text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
                       <i className="fas fa-tag text-xs"></i>
                       {activity.type === 'daily_business' ? 'Daily Business' :
                        activity.type === 'stock_check' ? 'Stock Check' :
@@ -556,7 +555,7 @@ const DashboardPage = ({ onNavigate }) => {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-sm font-semibold text-gray-600 flex items-center gap-2">
+                  <div className="text-sm font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-2">
                     <i className="fas fa-clock text-xs"></i>
                     {new Date(activity.date).toLocaleDateString()}
                   </div>

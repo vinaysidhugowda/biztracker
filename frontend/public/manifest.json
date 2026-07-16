@@ -23,7 +23,7 @@
   ],
   "start_url": "/",
   "scope": "/",
-  "display": "minimal-ui",
+  "display": "standalone",
   "orientation": "any",
   "theme_color": "#4361ee",
   "background_color": "#ffffff",

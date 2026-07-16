@@ -225,19 +225,19 @@ const InstallPrompt = () => {
   }
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:w-96 z-50 animate-slide-up">
-      <div className="bg-white rounded-2xl shadow-2xl border-2 border-primary/30 p-4 flex items-center gap-4">
+    <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] md:left-auto md:right-[max(1rem,env(safe-area-inset-right))] md:w-96 z-50 animate-slide-up">
+      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border-2 border-primary/30 dark:border-primary/40 p-4 flex items-center gap-4">
         <div className="flex-shrink-0">
           <div className="w-12 h-12 bg-gradient-to-br from-primary to-accent rounded-xl flex items-center justify-center shadow-lg">
             <i className="fas fa-download text-white text-xl"></i>
           </div>
         </div>
         <div className="flex-1">
-          <h3 className="font-semibold text-gray-800 text-sm mb-1">
+          <h3 className="font-semibold text-gray-800 dark:text-slate-100 text-sm mb-1">
             Install BizTracker App
           </h3>
-          <p className="text-xs text-gray-600">
-            {isIOS 
+          <p className="text-xs text-gray-600 dark:text-slate-400">
+            {isIOS
               ? 'Home screen ಗೆ add ಮಾಡಿ full screen experience ಪಡೆಯಿರಿ'
               : 'Install ಮಾಡಿ offline access ಮತ್ತು faster loading ಪಡೆಯಿರಿ'
             }
@@ -252,7 +252,7 @@ const InstallPrompt = () => {
           </button>
           <button
             onClick={handleDismiss}
-            className="px-3 py-2 text-gray-600 hover:text-gray-800 transition-colors"
+            className="px-3 py-2 text-gray-600 dark:text-slate-400 hover:text-gray-800 dark:hover:text-slate-200 transition-colors"
             aria-label="Dismiss"
           >
             <i className="fas fa-times"></i>

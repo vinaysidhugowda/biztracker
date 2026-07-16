@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../utils/api';
-import { FormField, Input } from '../common/FormField';
+import { FormField, FormSection, Input } from '../common/FormField';
 import Button from '../common/Button';
 
 const MODULES = [
@@ -244,12 +244,8 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div>
-        <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-          <i className="fas fa-user text-primary" aria-hidden="true"></i>
-          Basic Information
-        </h3>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <FormSection title="Basic Information" icon="fa-user">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <FormField label="Name" htmlFor="user-name" required error={errors.name}>
             <Input
@@ -286,60 +282,51 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
             <Input id="user-shop-code" type="text" name="shop_code" value={formData.shop_code} onChange={handleChange} />
           </FormField>
         </div>
-      </div>
+      </FormSection>
 
-      <div className="border-t border-gray-100 pt-6">
-        <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-          <i className="fas fa-user-tag text-primary" aria-hidden="true"></i>
-          Select Roles <span className="text-red-500">*</span>
-        </h3>
+      <FormSection title={<>Select Roles <span className="text-rose-500">*</span></>} icon="fa-user-tag">
         <div className="flex flex-wrap gap-4">
-          <label className="flex items-center gap-3 cursor-pointer px-4 py-3 rounded-xl border-2 border-gray-200 hover:border-primary/50 transition-all">
+          <label className="flex items-center gap-3 cursor-pointer px-4 py-3 rounded-xl border-2 border-slate-200 dark:border-slate-600 hover:border-primary/50 dark:hover:border-accent/50 transition-all">
             <input
               type="checkbox"
               checked={formData.roles.includes('manager')}
               onChange={() => handleRoleChange('manager')}
               className="accent-primary w-5 h-5"
             />
-            <span className="font-semibold">Manager</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">Manager</span>
           </label>
-          <label className="flex items-center gap-3 cursor-pointer px-4 py-3 rounded-xl border-2 border-gray-200 hover:border-primary/50 transition-all">
+          <label className="flex items-center gap-3 cursor-pointer px-4 py-3 rounded-xl border-2 border-slate-200 dark:border-slate-600 hover:border-primary/50 dark:hover:border-accent/50 transition-all">
             <input
               type="checkbox"
               checked={formData.roles.includes('staff')}
               onChange={() => handleRoleChange('staff')}
               className="accent-primary w-5 h-5"
             />
-            <span className="font-semibold">Staff</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-200">Staff</span>
           </label>
         </div>
-        {errors.roles && <p className="text-red-500 text-xs mt-2 flex items-center gap-1"><i className="fas fa-circle-exclamation" aria-hidden="true"></i>{errors.roles}</p>}
-      </div>
+        {errors.roles && <p className="text-rose-500 text-xs mt-2 flex items-center gap-1"><i className="fas fa-circle-exclamation" aria-hidden="true"></i>{errors.roles}</p>}
+      </FormSection>
 
       {formData.roles.length > 0 && (
-        <div className="border-t border-gray-100 pt-6">
-          <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-            <i className="fas fa-key text-primary"></i>
-            Permissions
-          </h3>
-
+        <FormSection title="Permissions" icon="fa-key">
           {formData.roles.map(role => (
             <div key={role} className="mb-6 last:mb-0">
-              <h4 className="text-sm font-bold text-primary mb-3 capitalize flex items-center gap-2">
+              <h4 className="text-sm font-bold text-primary dark:text-accent mb-3 capitalize flex items-center gap-2">
                 <i className={`fas ${role === 'manager' ? 'fa-user-tie' : 'fa-user'} text-xs`}></i>
                 {role} Permissions
               </h4>
               <div className="space-y-3">
                 {MODULES.map(module => (
-                  <div key={module.key} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
-                    <h5 className="font-semibold text-sm text-gray-700 mb-3">{module.label}</h5>
+                  <div key={module.key} className="bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-100 dark:border-slate-700">
+                    <h5 className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-3">{module.label}</h5>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                       {PERMISSIONS.map(permission => {
                         const isChecked = formData.permissions[role]?.[module.key]?.includes(permission.key) || false;
                         return (
                           <label
                             key={permission.key}
-                            className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors"
+                            className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition-colors"
                           >
                             <input
                               type="checkbox"
@@ -347,7 +334,7 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
                               onChange={() => handlePermissionChange(role, module.key, permission.key)}
                               className="accent-primary w-4 h-4 cursor-pointer"
                             />
-                            <span className="text-sm text-gray-700">{permission.label}</span>
+                            <span className="text-sm text-slate-700 dark:text-slate-300">{permission.label}</span>
                           </label>
                         );
                       })}
@@ -357,15 +344,11 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
               </div>
             </div>
           ))}
-        </div>
+        </FormSection>
       )}
 
       {(formData.roles.includes('manager') || formData.roles.includes('staff')) && (
-        <div className="border-t border-gray-100 pt-6">
-          <h3 className="text-lg font-bold text-dark mb-4 flex items-center gap-2">
-            <i className="fas fa-lock text-primary"></i>
-            Passwords
-          </h3>
+        <FormSection title="Passwords" icon="fa-lock">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {formData.roles.includes('manager') && (
               <FormField
@@ -409,16 +392,16 @@ const UserForm = ({ user, onSuccess, onCancel }) => {
               </FormField>
             )}
           </div>
-        </div>
+        </FormSection>
       )}
 
       {errors.general && (
-        <div className="p-4 bg-red-50 border-2 border-red-200 rounded-xl" role="alert">
-          <p className="text-red-600 text-sm font-medium"><i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>{errors.general}</p>
+        <div className="p-4 bg-red-50 dark:bg-red-500/10 border-2 border-red-200 dark:border-red-500/30 rounded-xl" role="alert">
+          <p className="text-red-600 dark:text-red-400 text-sm font-medium"><i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>{errors.general}</p>
         </div>
       )}
 
-      <div className="flex gap-4 pt-4 border-t border-gray-100">
+      <div className="flex gap-4 pt-4 border-t border-slate-100 dark:border-slate-700">
         <Button type="button" variant="secondary" fullWidth onClick={onCancel} disabled={loading}>
           Cancel
         </Button>

@@ -1,13 +1,14 @@
 const express = require('express');
 const { query, validationResult } = require('express-validator');
 const { pool } = require('../database/connection');
-const { authenticate, requirePermission, isManager } = require('../middleware/auth');
+const { authenticate, requirePermission, isAdmin, enforceDataIsolation } = require('../middleware/auth');
 
 const router = express.Router();
 
 // Get activity logs
 router.get('/',
   authenticate,
+  enforceDataIsolation,
   requirePermission('user_management', 'view'),
   [
     query('userId').optional().isInt(),
@@ -40,12 +41,19 @@ router.get('/',
       const params = [];
       let paramCount = 1;
 
-      if (!isManager(req.user) && !userId) {
+      const userIsAdmin = isAdmin(req.user);
+
+      if (req.dataIsolation && req.dataIsolation.enforced) {
+        query += ` AND al.user_id = $${paramCount++}`;
+        params.push(req.dataIsolation.userId);
+      } else if (!userIsAdmin && !userId) {
         query += ` AND al.user_id = $${paramCount++}`;
         params.push(req.user.id);
-      } else if (userId) {
+      } else if (userId && userIsAdmin) {
         query += ` AND al.user_id = $${paramCount++}`;
         params.push(userId);
+      } else if (userId && !userIsAdmin) {
+        return res.status(403).json({ error: 'Access denied' });
       }
 
       if (module) {

@@ -18,10 +18,10 @@ const ICONS = {
 };
 
 const STYLES = {
-  success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  error: 'border-red-200 bg-red-50 text-red-800',
-  info: 'border-primary/20 bg-primary/5 text-primary-dark',
-  warning: 'border-amber-200 bg-amber-50 text-amber-800'
+  success: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300',
+  error: 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300',
+  info: 'border-primary/20 bg-primary/5 text-primary-dark dark:border-accent/30 dark:bg-accent/10 dark:text-accent',
+  warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
 };
 
 const ICON_COLOR = {

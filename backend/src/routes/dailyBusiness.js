@@ -106,7 +106,7 @@ function calculateTotals(data) {
 
 async function getPreviousClosingBalance(userId, businessDate) {
   const result = await pool.query(
-    `SELECT closing_balance, business_date
+    `SELECT closing_balance, cash_received, business_date
      FROM daily_business
      WHERE user_id = $1 AND business_date < $2
      ORDER BY business_date DESC
@@ -194,8 +194,10 @@ router.get('/opening-balance',
         return res.json({ opening_balance: null, source_date: null });
       }
 
+      const openingBalance = (parseFloat(previousRecord.closing_balance) || 0) - (parseFloat(previousRecord.cash_received) || 0);
+
       res.json({
-        opening_balance: parseFloat(previousRecord.closing_balance) || 0,
+        opening_balance: openingBalance,
         source_date: previousRecord.business_date
       });
     } catch (error) {
@@ -303,7 +305,7 @@ router.post('/',
       const previousRecord = await getPreviousClosingBalance(req.user.id, business_date);
       const initialOpeningBalance = parseFloat(opening_balance) || 0;
       const finalOpeningBalance = previousRecord
-        ? parseFloat(previousRecord.closing_balance) || 0
+        ? (parseFloat(previousRecord.closing_balance) || 0) - (parseFloat(previousRecord.cash_received) || 0)
         : initialOpeningBalance;
 
       // Calculate totals

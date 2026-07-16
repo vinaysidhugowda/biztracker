@@ -41,23 +41,23 @@ export const ConfirmProvider = ({ children }) => {
       {children}
       {state && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
           onClick={() => respond(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 slide-in"
+            className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl max-w-sm w-full p-6 slide-in border border-transparent dark:border-slate-700"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3 mb-2">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${state.variant === 'danger' ? 'bg-red-100 text-red-600' : 'bg-primary/10 text-primary'}`}>
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${state.variant === 'danger' ? 'bg-red-100 text-red-600 dark:bg-red-500/10 dark:text-red-400' : 'bg-primary/10 text-primary dark:bg-accent/10 dark:text-accent'}`}>
                 <i className={`fas ${state.variant === 'danger' ? 'fa-triangle-exclamation' : 'fa-circle-question'}`}></i>
               </div>
               <div>
-                <h3 id="confirm-dialog-title" className="text-lg font-bold text-gray-900">{state.title}</h3>
-                {state.message && <p className="text-sm text-gray-500 mt-1">{state.message}</p>}
+                <h3 id="confirm-dialog-title" className="text-lg font-bold text-slate-900 dark:text-slate-100">{state.title}</h3>
+                {state.message && <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{state.message}</p>}
               </div>
             </div>
             <div className="flex justify-end gap-3 mt-6">

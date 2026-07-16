@@ -4,9 +4,9 @@ import Button from '../common/Button';
 import { LoadingState } from '../common/Spinner';
 
 const MODULE_CONFIG = [
-  { key: 'daily_business', label: 'Daily Business', icon: 'fa-clipboard-check', iconBg: 'from-primary to-primary-dark', border: 'hover:border-primary/50', accent: 'text-primary focus:ring-primary hover:text-primary', accentBorder: 'hover:border-primary/30' },
-  { key: 'stock_check', label: 'Stock Check', icon: 'fa-boxes', iconBg: 'from-green-500 to-emerald-600', border: 'hover:border-green-500/50', accent: 'text-green-600 focus:ring-green-600 hover:text-green-600', accentBorder: 'hover:border-green-500/30' },
-  { key: 'liter_statement', label: 'Liter Statement', icon: 'fa-file-alt', iconBg: 'from-yellow-500 to-orange-600', border: 'hover:border-yellow-500/50', accent: 'text-yellow-600 focus:ring-yellow-600 hover:text-yellow-600', accentBorder: 'hover:border-yellow-500/30' }
+  { key: 'daily_business', label: 'Daily Business', icon: 'fa-clipboard-check', iconBg: 'from-primary to-primary-dark', border: 'hover:border-primary/50 dark:hover:border-primary/60', accent: 'text-primary dark:text-accent focus:ring-primary hover:text-primary', accentBorder: 'hover:border-primary/30' },
+  { key: 'stock_check', label: 'Stock Check', icon: 'fa-boxes', iconBg: 'from-green-500 to-emerald-600', border: 'hover:border-green-500/50', accent: 'text-green-600 dark:text-emerald-400 focus:ring-green-600 hover:text-green-600', accentBorder: 'hover:border-green-500/30' },
+  { key: 'liter_statement', label: 'Liter Statement', icon: 'fa-file-alt', iconBg: 'from-yellow-500 to-orange-600', border: 'hover:border-yellow-500/50', accent: 'text-yellow-600 dark:text-amber-400 focus:ring-yellow-600 hover:text-yellow-600', accentBorder: 'hover:border-yellow-500/30' }
 ];
 
 // Permission name -> display label
@@ -166,14 +166,14 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto"
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="permission-modal-title"
     >
       <div
-        className="bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl border border-gray-100 slide-in my-8 max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl p-6 sm:p-8 max-w-4xl w-full shadow-2xl border border-slate-100 dark:border-slate-700 slide-in my-8 max-h-dvh-90 overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-between items-center mb-4 sm:mb-6">
@@ -185,7 +185,7 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
           </h2>
           <button
             onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-gray-800 transition-all duration-300 flex items-center justify-center btn-hover-scale shrink-0"
+            className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white transition-all duration-300 flex items-center justify-center btn-hover-scale shrink-0"
             aria-label="Close"
           >
             <i className="fas fa-times" aria-hidden="true"></i>
@@ -201,15 +201,15 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                 const allPerms = getAllPermissions(module.key);
                 const selected = permissions[module.key];
                 return (
-                  <div key={module.key} className={`border-2 border-gray-200 rounded-xl sm:rounded-2xl p-4 sm:p-6 transition-all duration-300 ${module.border}`}>
+                  <div key={module.key} className={`border-2 border-slate-200 dark:border-slate-700 rounded-xl sm:rounded-2xl p-4 sm:p-6 transition-all duration-300 ${module.border}`}>
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-3 sm:mb-4 gap-2 sm:gap-0">
-                      <h3 className="text-lg sm:text-xl font-bold text-gray-800 flex items-center gap-2 sm:gap-3">
+                      <h3 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 sm:gap-3">
                         <span className={`w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br ${module.iconBg} rounded-xl flex items-center justify-center shrink-0`}>
                           <i className={`fas ${module.icon} text-white text-sm sm:text-base`} aria-hidden="true"></i>
                         </span>
                         {module.label}
                       </h3>
-                      <label className={`flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-600 transition-colors ${module.accent}`}>
+                      <label className={`flex items-center gap-2 cursor-pointer text-sm font-semibold text-slate-600 dark:text-slate-300 transition-colors ${module.accent}`}>
                         <input
                           type="checkbox"
                           checked={allPerms.length > 0 && selected.length === allPerms.length}
@@ -223,7 +223,7 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                       {allPerms.map((permName) => (
                         <label
                           key={permName}
-                          className={`flex items-center gap-2 p-2 sm:p-3 bg-gray-50 rounded-lg sm:rounded-xl hover:bg-gray-100 cursor-pointer transition-all duration-200 border-2 border-transparent ${module.accentBorder}`}
+                          className={`flex items-center gap-2 p-2 sm:p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg sm:rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer transition-all duration-200 border-2 border-transparent ${module.accentBorder}`}
                         >
                           <input
                             type="checkbox"
@@ -232,7 +232,7 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
                             className={`w-4 h-4 sm:w-5 sm:h-5 rounded focus:ring-2 ${module.accent}`}
                             aria-label={`${permissionDisplayNames[permName]} permission for ${module.label}`}
                           />
-                          <span className="font-semibold text-gray-700 text-sm sm:text-base">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200 text-sm sm:text-base">
                             {permissionDisplayNames[permName]}
                           </span>
                         </label>
@@ -244,7 +244,7 @@ const PermissionModal = ({ role, onClose, onUpdate }) => {
             </div>
 
             {error && (
-              <div className="mt-6 p-4 bg-red-50 border-2 border-red-200 text-red-600 font-medium text-sm rounded-xl" role="alert">
+              <div className="mt-6 p-4 bg-red-50 dark:bg-red-500/10 border-2 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 font-medium text-sm rounded-xl" role="alert">
                 <i className="fas fa-exclamation-circle mr-2" aria-hidden="true"></i>
                 {error}
               </div>

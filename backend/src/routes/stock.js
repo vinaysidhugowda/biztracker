@@ -53,6 +53,7 @@ const normalizeBrandEntry = (brandPayload = {}, categoryContext = {}) => {
     categoryId: brandPayload.categoryId ?? brandPayload.category_id ?? categoryContext.categoryId ?? null,
     name: brandPayload.name || '',
     size: brandPayload.size || '750ml',
+    package_type: brandPayload.package_type ?? brandPayload.packageType ?? categoryContext.package_type ?? categoryContext.packageType ?? null,
     openingBalance,
     purchase,
     total,
@@ -115,11 +116,24 @@ router.get('/categories', authenticate, requirePermission('stock_check', 'view')
 router.get('/categories/:categoryId/brands', authenticate, requirePermission('stock_check', 'view'), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, current_count, size, ob, invoice_price, mrp_price, selling_price 
-       FROM brands WHERE category_id = $1 ORDER BY name`,
-      [req.params.categoryId]
+      `SELECT bv.id, ub.name, bv.current_count, bv.size, bv.package_type, bv.default_ob AS ob, bv.invoice_price, bv.mrp_price, bv.selling_price 
+       FROM brand_variants bv
+       JOIN user_brands ub ON bv.brand_id = ub.id
+       WHERE ub.category_id = $1 AND ub.user_id = $2
+       ORDER BY ub.name, bv.size`,
+      [req.params.categoryId, req.user.id]
     );
-    res.json({ brands: result.rows });
+    const brands = result.rows.map(row => {
+      let displayName = row.name;
+      if (row.package_type && !displayName.toUpperCase().endsWith(`- ${row.package_type.toUpperCase()}`)) {
+        displayName = `${displayName} - ${row.package_type}`;
+      }
+      return {
+        ...row,
+        name: displayName
+      };
+    });
+    res.json({ brands });
   } catch (error) {
     next(error);
   }
@@ -132,25 +146,38 @@ router.get('/categories/:categoryId/brands-for-selection', authenticate, require
     const { excludeIds } = req.query; // Comma-separated brand IDs to exclude
     
     let query = `
-      SELECT id, name, size, ob, invoice_price, mrp_price, selling_price 
-      FROM brands 
-      WHERE category_id = $1
+      SELECT bv.id, ub.name, bv.size, bv.package_type, bv.default_ob AS ob, bv.invoice_price, bv.mrp_price, bv.selling_price 
+      FROM brand_variants bv
+      JOIN user_brands ub ON bv.brand_id = ub.id
+      WHERE ub.category_id = $1 AND ub.user_id = $2
     `;
-    const params = [categoryId];
+    const params = [categoryId, req.user.id];
+    let paramCount = 3;
     
     // Exclude brands that are already in the current stock check
     if (excludeIds && excludeIds.length > 0) {
       const excludeArray = excludeIds.split(',').map(id => parseInt(id.trim())).filter(id => !isNaN(id));
       if (excludeArray.length > 0) {
-        query += ` AND id NOT IN (${excludeArray.map((_, i) => `$${i + 2}`).join(',')})`;
+        query += ` AND bv.id NOT IN (${excludeArray.map((_, i) => `$${i + paramCount}`).join(',')})`;
         params.push(...excludeArray);
+        paramCount += excludeArray.length;
       }
     }
     
-    query += ' ORDER BY name';
+    query += ' ORDER BY ub.name, bv.size';
     
     const result = await pool.query(query, params);
-    res.json({ brands: result.rows });
+    const brands = result.rows.map(row => {
+      let displayName = row.name;
+      if (row.package_type && !displayName.toUpperCase().endsWith(`- ${row.package_type.toUpperCase()}`)) {
+        displayName = `${displayName} - ${row.package_type}`;
+      }
+      return {
+        ...row,
+        name: displayName
+      };
+    });
+    res.json({ brands });
   } catch (error) {
     next(error);
   }
@@ -254,8 +281,11 @@ router.put('/brand-preferences/:categoryId',
 
       if (brandIds.length > 0) {
         const brandsResult = await pool.query(
-          'SELECT id FROM brands WHERE category_id = $1 AND id = ANY($2::int[])',
-          [categoryId, brandIds]
+          `SELECT bv.id 
+           FROM brand_variants bv
+           JOIN user_brands ub ON bv.brand_id = ub.id
+           WHERE ub.category_id = $1 AND ub.user_id = $2 AND bv.id = ANY($3::int[])`,
+          [categoryId, req.user.id, brandIds]
         );
 
         if (brandsResult.rows.length !== brandIds.length) {
@@ -330,14 +360,15 @@ router.get('/check-template',
       );
 
       const prefsResult = await pool.query(
-        `SELECT usp.category_id, usp.brand_id, usp.sort_order,
+        `SELECT ub.category_id, bv.id AS brand_id,
                 c.name AS category_name,
-                b.name, b.size, b.ob, b.invoice_price, b.mrp_price, b.selling_price
-         FROM user_stock_brand_preferences usp
-         JOIN stock_categories c ON usp.category_id = c.id
-         JOIN brands b ON usp.brand_id = b.id
-         WHERE usp.user_id = $1
-         ORDER BY usp.category_id, usp.sort_order, b.name`,
+                ub.name, bv.size, bv.default_ob AS ob, bv.package_type,
+                bv.invoice_price, bv.mrp_price, bv.selling_price
+         FROM brand_variants bv
+         JOIN user_brands ub ON bv.brand_id = ub.id
+         JOIN stock_categories c ON ub.category_id = c.id
+         WHERE ub.user_id = $1
+         ORDER BY ub.category_id, ub.name, bv.size`,
         [req.user.id]
       );
 
@@ -396,10 +427,16 @@ router.get('/check-template',
               )
             : sanitizeNumber(pref.ob || 0, 0, 0);
 
+          let displayName = pref.name;
+          if (pref.package_type && !displayName.toUpperCase().endsWith(`- ${pref.package_type.toUpperCase()}`)) {
+            displayName = `${displayName} - ${pref.package_type}`;
+          }
+
           const baseBrand = normalizeBrandEntry({
             brandId: pref.brand_id,
-            name: pref.name,
+            name: displayName,
             size: pref.size,
+            package_type: pref.package_type,
             openingBalance,
             purchase: 0,
             sales: 0,
@@ -430,30 +467,41 @@ router.get('/brands', authenticate, requirePermission('stock_check', 'view'), lo
   try {
     const { categoryId, search } = req.query;
     let query = `
-      SELECT b.id, b.name, b.current_count, b.category_id, c.name as category_name,
-             b.size, b.ob, b.invoice_price, b.mrp_price, b.selling_price
-      FROM brands b
-      JOIN stock_categories c ON b.category_id = c.id
-      WHERE 1=1
+      SELECT bv.id, ub.name, bv.current_count, ub.category_id, c.name as category_name,
+             bv.size, bv.default_ob as ob, bv.package_type, bv.invoice_price, bv.mrp_price, bv.selling_price
+      FROM brand_variants bv
+      JOIN user_brands ub ON bv.brand_id = ub.id
+      JOIN stock_categories c ON ub.category_id = c.id
+      WHERE ub.user_id = $1
     `;
-    const params = [];
-    let paramCount = 1;
+    const params = [req.user.id];
+    let paramCount = 2;
 
     if (categoryId) {
-      query += ` AND b.category_id = $${paramCount++}`;
+      query += ` AND ub.category_id = $${paramCount++}`;
       params.push(categoryId);
     }
 
     if (search) {
-      query += ` AND (b.name ILIKE $${paramCount} OR c.name ILIKE $${paramCount})`;
+      query += ` AND (ub.name ILIKE $${paramCount} OR c.name ILIKE $${paramCount})`;
       params.push(`%${search}%`);
       paramCount++;
     }
 
-    query += ' ORDER BY c.name, b.name';
+    query += ' ORDER BY c.name, ub.name, bv.size';
 
     const result = await pool.query(query, params);
-    res.json({ brands: result.rows });
+    const brands = result.rows.map(row => {
+      let displayName = row.name;
+      if (row.package_type && !displayName.toUpperCase().endsWith(`- ${row.package_type.toUpperCase()}`)) {
+        displayName = `${displayName} - ${row.package_type}`;
+      }
+      return {
+        ...row,
+        name: displayName
+      };
+    });
+    res.json({ brands });
   } catch (error) {
     next(error);
   }
@@ -480,10 +528,16 @@ router.post('/check',
 
       const { brandId, count, entryDate, type, notes } = req.body;
 
-      // Check if brand exists
-      const brandResult = await pool.query('SELECT id, current_count FROM brands WHERE id = $1', [brandId]);
+      // Check if variant exists and is owned by the user
+      const brandResult = await pool.query(
+        `SELECT bv.id, bv.current_count 
+         FROM brand_variants bv
+         JOIN user_brands ub ON bv.brand_id = ub.id
+         WHERE bv.id = $1 AND ub.user_id = $2`,
+        [brandId, req.user.id]
+      );
       if (brandResult.rows.length === 0) {
-        return res.status(404).json({ error: 'Brand not found' });
+        return res.status(404).json({ error: 'Brand variant not found or access denied' });
       }
 
       const brand = brandResult.rows[0];
@@ -505,7 +559,7 @@ router.post('/check',
 
         // Update brand count
         await client.query(
-          'UPDATE brands SET current_count = $1 WHERE id = $2',
+          'UPDATE brand_variants SET current_count = $1 WHERE id = $2',
           [newCount, brandId]
         );
 
@@ -552,10 +606,11 @@ router.get('/entries',
     try {
       const { brandId, startDate, endDate, type } = req.query;
       let query = `
-        SELECT se.*, b.name as brand_name, c.name as category_name, u.name as user_name
+        SELECT se.*, ub.name as brand_name, c.name as category_name, u.name as user_name, bv.size, bv.package_type
         FROM stock_entries se
-        JOIN brands b ON se.brand_id = b.id
-        JOIN stock_categories c ON b.category_id = c.id
+        JOIN brand_variants bv ON se.brand_id = bv.id
+        JOIN user_brands ub ON bv.brand_id = ub.id
+        JOIN stock_categories c ON ub.category_id = c.id
         LEFT JOIN users u ON se.user_id = u.id
         WHERE 1=1
       `;
@@ -770,73 +825,66 @@ router.delete('/brands/:id', authenticate, enforceStaffRestrictions, requirePerm
   }
 });
 
-// Category table mapping
-const CATEGORY_TABLE_MAP = {
-  'Whisky': 'whisky_brands',
-  'Brandy': 'brandy_brands',
-  'Rum': 'rum_brands',
-  'Vodka': 'vodka_brands',
-  'Gin': 'gin_brands',
-  'Wine': 'wine_brands',
-  'Beer': 'beer_brands',
-  'RTD (Ready To Drink)': 'rtd_brands',
-  'Liqueur': 'liqueur_brands',
-  'Champagne / Sparkling Wine': 'champagne_brands',
-  'Cider': 'cider_brands',
-  'Tequila': 'tequila_brands',
-  'Breezer / Cooler': 'breezer_brands',
-  'Port Wine': 'port_wine_brands'
-};
+// ==================== Custom Brands & Variants Routes (User-Owned) ====================
 
-// Helper function to get table name from category name
-const getCategoryTableName = (categoryName) => {
-  return CATEGORY_TABLE_MAP[categoryName] || null;
-};
-
-// Get all brands from all category tables (for Add Brand modal)
-router.get('/all-brands', 
-  authenticate, 
+// Get all custom brands and variants for the authenticated user
+router.get('/custom-brands',
+  authenticate,
   requirePermission('stock_check', 'view'),
   async (req, res, next) => {
     try {
-      const brandsByCategory = {};
-      
-      // Fetch brands from each category table
-      for (const [categoryName, tableName] of Object.entries(CATEGORY_TABLE_MAP)) {
-        try {
-          const result = await pool.query(
-            `SELECT id, name, created_at FROM ${tableName} ORDER BY name`
-          );
-          
-          if (result.rows.length > 0) {
-            brandsByCategory[categoryName] = result.rows;
-          }
-        } catch (error) {
-          // If table doesn't exist yet, skip it (migration may not have run)
-          if (error.code === '42P01') {
-            console.warn(`Table ${tableName} does not exist yet. Run migration first.`);
-            continue;
-          }
-          console.error(`Error fetching brands from ${tableName}:`, error);
-          // Continue with other tables even if one fails
+      const result = await pool.query(
+        `SELECT ub.id AS brand_id, ub.category_id, ub.name AS brand_name,
+                bv.id AS variant_id, bv.size, bv.package_type, bv.default_ob, bv.current_count,
+                bv.invoice_price, bv.mrp_price, bv.selling_price
+         FROM user_brands ub
+         LEFT JOIN brand_variants bv ON ub.id = bv.brand_id
+         WHERE ub.user_id = $1
+         ORDER BY ub.category_id, ub.name, bv.size`,
+        [req.user.id]
+      );
+
+      // Group variants under brands
+      const brandsMap = {};
+      result.rows.forEach(row => {
+        if (!brandsMap[row.brand_id]) {
+          brandsMap[row.brand_id] = {
+            id: row.brand_id,
+            category_id: row.category_id,
+            name: row.brand_name,
+            variants: []
+          };
         }
-      }
-      
-      res.json({ brandsByCategory });
+        if (row.variant_id) {
+          brandsMap[row.brand_id].variants.push({
+            id: row.variant_id,
+            size: row.size,
+            package_type: row.package_type,
+            default_ob: row.default_ob,
+            current_count: row.current_count,
+            invoice_price: parseFloat(row.invoice_price) || 0,
+            mrp_price: parseFloat(row.mrp_price) || 0,
+            selling_price: parseFloat(row.selling_price) || 0
+          });
+        }
+      });
+
+      res.json({ brands: Object.values(brandsMap) });
     } catch (error) {
       next(error);
     }
   }
 );
 
-// Add selected brands to stock register
-router.post('/add-brands-to-register',
+// Create custom brand and/or variant(s)
+router.post('/custom-brands',
   authenticate,
   requirePermission('stock_check', 'create'),
   [
-    body('selectedBrands').isArray().withMessage('Selected brands array is required'),
-    body('selectedBrands.*.categoryName').trim().isLength({ min: 1 }).withMessage('Category name is required'),
-    body('selectedBrands.*.brandId').isInt().withMessage('Brand ID is required')
+    body('categoryId').isInt().withMessage('Category ID is required'),
+    body('name').trim().isLength({ min: 1 }).withMessage('Brand name is required'),
+    body('sizes').isArray({ min: 1 }).withMessage('Sizes must be a non-empty array'),
+    body('packageType').trim().isIn(['BTL', 'TPACK', 'CAN']).withMessage('Invalid package type')
   ],
   async (req, res, next) => {
     try {
@@ -845,89 +893,240 @@ router.post('/add-brands-to-register',
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { selectedBrands } = req.body;
-      const addedBrands = [];
-      const errorsList = [];
+      const { categoryId, name, sizes, packageType } = req.body;
+      const userId = req.user.id;
 
       const client = await pool.connect();
-
       try {
         await client.query('BEGIN');
 
-        for (const item of selectedBrands) {
-          const { categoryName, brandId } = item;
-          const tableName = getCategoryTableName(categoryName);
+        // Check if category exists
+        const categoryResult = await client.query('SELECT id FROM stock_categories WHERE id = $1', [categoryId]);
+        if (categoryResult.rows.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Category not found' });
+        }
 
-          if (!tableName) {
-            errorsList.push({ categoryName, brandId, error: 'Invalid category' });
+        // Find or create brand
+        let brandId;
+        const brandCheck = await client.query(
+          'SELECT id FROM user_brands WHERE user_id = $1 AND category_id = $2 AND UPPER(name) = UPPER($3)',
+          [userId, categoryId, name]
+        );
+
+        if (brandCheck.rows.length > 0) {
+          brandId = brandCheck.rows[0].id;
+        } else {
+          const brandInsert = await client.query(
+            'INSERT INTO user_brands (user_id, category_id, name) VALUES ($1, $2, $3) RETURNING id',
+            [userId, categoryId, name]
+          );
+          brandId = brandInsert.rows[0].id;
+        }
+
+        const createdVariants = [];
+        const skippedVariants = [];
+
+        for (const size of sizes) {
+          const trimmedSize = size.trim();
+          if (!trimmedSize) continue;
+
+          // Check if variant already exists
+          const variantCheck = await client.query(
+            'SELECT id FROM brand_variants WHERE brand_id = $1 AND size = $2 AND package_type = $3',
+            [brandId, trimmedSize, packageType]
+          );
+
+          if (variantCheck.rows.length > 0) {
+            skippedVariants.push(trimmedSize);
             continue;
           }
 
-          // Check if brand exists in category table
-          let brandResult;
-          try {
-            brandResult = await client.query(
-              `SELECT name FROM ${tableName} WHERE id = $1`,
-              [brandId]
-            );
-          } catch (error) {
-            if (error.code === '42P01') {
-              errorsList.push({ categoryName, brandId, error: 'Category table does not exist' });
-              continue;
-            }
-            throw error;
-          }
-
-          if (brandResult.rows.length === 0) {
-            errorsList.push({ categoryName, brandId, error: 'Brand not found' });
-            continue;
-          }
-
-          const brandName = brandResult.rows[0].name;
-
-          // Find or create category in stock_categories
-          let categoryResult = await client.query(
-            'SELECT id FROM stock_categories WHERE name = $1',
-            [categoryName]
+          // Create new variant
+          const variantInsert = await client.query(
+            `INSERT INTO brand_variants (brand_id, size, package_type, default_ob, current_count, invoice_price, mrp_price, selling_price)
+             VALUES ($1, $2, $3, 0, 0, 0, 0, 0)
+             RETURNING *`,
+            [brandId, trimmedSize, packageType]
           );
 
-          let categoryId;
-          if (categoryResult.rows.length === 0) {
-            // Create category if it doesn't exist
-            const newCategory = await client.query(
-              'INSERT INTO stock_categories (name) VALUES ($1) RETURNING id',
-              [categoryName]
-            );
-            categoryId = newCategory.rows[0].id;
-          } else {
-            categoryId = categoryResult.rows[0].id;
+          const createdVariant = variantInsert.rows[0];
+          let displayName = name;
+          if (packageType && !displayName.toUpperCase().endsWith(`- ${packageType.toUpperCase()}`)) {
+            displayName = `${displayName} - ${packageType}`;
           }
 
-          // Check if brand already exists in stock register (brands table)
-          const existingBrand = await client.query(
-            'SELECT id FROM brands WHERE category_id = $1 AND name = $2',
-            [categoryId, brandName]
-          );
+          createdVariants.push({
+            id: createdVariant.id,
+            brandId: createdVariant.id,
+            categoryId,
+            name: displayName,
+            size: createdVariant.size,
+            package_type: createdVariant.package_type,
+            ob: createdVariant.default_ob,
+            invoice_price: parseFloat(createdVariant.invoice_price) || 0,
+            mrp_price: parseFloat(createdVariant.mrp_price) || 0,
+            selling_price: parseFloat(createdVariant.selling_price) || 0
+          });
+        }
 
-          if (existingBrand.rows.length === 0) {
-            // Add brand to stock register
-            const result = await client.query(
-              'INSERT INTO brands (category_id, name, current_count) VALUES ($1, $2, $3) RETURNING *',
-              [categoryId, brandName, 0]
-            );
-            addedBrands.push(result.rows[0]);
-          } else {
-            errorsList.push({ categoryName, brandName, error: 'Brand already in stock register' });
-          }
+        if (createdVariants.length === 0 && skippedVariants.length > 0) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'All specified sizes/variants already exist for this brand' });
         }
 
         await client.query('COMMIT');
 
+        let message = `Successfully created ${createdVariants.length} variant(s).`;
+        if (skippedVariants.length > 0) {
+          message += ` Skipped duplicate size(s): ${skippedVariants.join(', ')}.`;
+        }
+
         res.status(201).json({
-          message: `${addedBrands.length} brand(s) added to stock register`,
-          addedBrands,
-          errors: errorsList.length > 0 ? errorsList : undefined
+          variants: createdVariants,
+          message
         });
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Update custom brand variant details
+router.put('/custom-brands/:id',
+  authenticate,
+  enforceStaffRestrictions,
+  requirePermission('stock_check', 'edit'),
+  [
+    body('size').optional().trim().isLength({ min: 1 }),
+    body('packageType').optional().trim().isIn(['BTL', 'TPACK', 'CAN']),
+    body('sellingPrice').optional().isFloat({ min: 0 }),
+    body('invoicePrice').optional().isFloat({ min: 0 }),
+    body('mrpPrice').optional().isFloat({ min: 0 }),
+    body('defaultOb').optional().isInt({ min: 0 })
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { id } = req.params;
+      const { size, packageType, sellingPrice, invoicePrice, mrpPrice, defaultOb } = req.body;
+      const userId = req.user.id;
+
+      // Verify ownership of the brand variant through user_brands
+      const ownershipCheck = await pool.query(
+        `SELECT bv.id FROM brand_variants bv
+         JOIN user_brands ub ON bv.brand_id = ub.id
+         WHERE bv.id = $1 AND ub.user_id = $2`,
+        [id, userId]
+      );
+
+      if (ownershipCheck.rows.length === 0) {
+        return res.status(403).json({ error: 'Access denied or brand variant not found' });
+      }
+
+      const updates = [];
+      const values = [];
+      let paramCount = 1;
+
+      if (size !== undefined) {
+        updates.push(`size = $${paramCount++}`);
+        values.push(size);
+      }
+      if (packageType !== undefined) {
+        updates.push(`package_type = $${paramCount++}`);
+        values.push(packageType);
+      }
+      if (sellingPrice !== undefined) {
+        updates.push(`selling_price = $${paramCount++}`);
+        values.push(sellingPrice);
+      }
+      if (invoicePrice !== undefined) {
+        updates.push(`invoice_price = $${paramCount++}`);
+        values.push(invoicePrice);
+      }
+      if (mrpPrice !== undefined) {
+        updates.push(`mrp_price = $${paramCount++}`);
+        values.push(mrpPrice);
+      }
+      if (defaultOb !== undefined) {
+        updates.push(`default_ob = $${paramCount++}`);
+        values.push(defaultOb);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+      }
+
+      values.push(id);
+
+      const result = await pool.query(
+        `UPDATE brand_variants SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $${paramCount} RETURNING *`,
+        values
+      );
+
+      res.json({ variant: result.rows[0], message: 'Brand variant updated successfully' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Delete custom brand variant
+router.delete('/custom-brands/:id',
+  authenticate,
+  enforceStaffRestrictions,
+  requirePermission('stock_check', 'delete'),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const userId = req.user.id;
+
+      // Verify ownership through user_brands
+      const ownershipCheck = await pool.query(
+        `SELECT bv.id, bv.brand_id FROM brand_variants bv
+         JOIN user_brands ub ON bv.brand_id = ub.id
+         WHERE bv.id = $1 AND ub.user_id = $2`,
+        [id, userId]
+      );
+
+      if (ownershipCheck.rows.length === 0) {
+        return res.status(403).json({ error: 'Access denied or brand variant not found' });
+      }
+
+      const { brand_id } = ownershipCheck.rows[0];
+
+      // Start transaction
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+
+        // Delete variant
+        await client.query('DELETE FROM brand_variants WHERE id = $1', [id]);
+
+        // Check if any other variants exist for this brand
+        const otherVariants = await client.query(
+          'SELECT id FROM brand_variants WHERE brand_id = $1',
+          [brand_id]
+        );
+
+        // If no other variants exist, delete the brand as well
+        if (otherVariants.rows.length === 0) {
+          await client.query('DELETE FROM user_brands WHERE id = $1', [brand_id]);
+        }
+
+        await client.query('COMMIT');
+        res.json({ message: 'Brand variant deleted successfully' });
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;

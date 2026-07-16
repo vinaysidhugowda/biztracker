@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  darkMode: 'class',
   content: [
     "./src/**/*.{js,jsx,ts,tsx}",
     "./public/index.html"
@@ -18,11 +19,13 @@ module.exports = {
         warning: '#facc15',
         danger: '#f87171',
         light: '#f8fafc',
-        dark: '#1e293b',
+        // Named "ink" (not "dark") so it can't collide with the `dark:`
+        // variant prefix used throughout the app for dark-mode styling.
+        ink: '#1e293b',
         'light-gray': '#e2e8f0'
       },
       fontFamily: {
-        sans: ['Poppins', 'Segoe UI', 'Tahoma', 'Geneva', 'Verdana', 'sans-serif']
+        sans: ['Inter', 'Segoe UI', 'Tahoma', 'Geneva', 'Verdana', 'sans-serif']
       },
       borderRadius: {
         'card': '16px',
