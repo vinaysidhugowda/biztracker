@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS user_brands (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, category_id, name)
 );
+CREATE INDEX IF NOT EXISTS idx_brands_category ON brands(category_id);
 
 -- Brand Variants Table
 CREATE TABLE IF NOT EXISTS brand_variants (
@@ -175,7 +176,6 @@ CREATE INDEX IF NOT EXISTS idx_daily_business_user_date ON daily_business(user_i
 CREATE INDEX IF NOT EXISTS idx_stock_entries_user_date ON stock_entries(user_id, entry_date);
 CREATE INDEX IF NOT EXISTS idx_liter_statements_user_month_year ON liter_statements(user_id, month, year);
 CREATE INDEX IF NOT EXISTS idx_activity_logs_user_date ON activity_logs(user_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_brands_category ON brands(category_id);
 -- CONCURRENTLY avoids locking these frequently-joined tables while the index
 -- builds on an existing populated database; safe here because migrate.js
 -- runs each statement in this file via its own separate pool.query() call
