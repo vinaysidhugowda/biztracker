@@ -73,7 +73,7 @@ export const getErrorMessage = (error) => {
  * @returns {string} - Formatted currency string
  */
 export const formatRupee = (value) => {
-  return '₹' + Number(value || 0).toFixed(2);
+  return '₹' + Math.round(Number(value || 0)).toLocaleString('en-IN');
 };
 
 /**

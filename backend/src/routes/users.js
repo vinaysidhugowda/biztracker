@@ -11,7 +11,7 @@ const router = express.Router();
 router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at 
+      `SELECT id, name, phone, shop_name, shop_code, roles, shop_settings, is_active, created_at 
        FROM users 
        ORDER BY created_at DESC`
     );
@@ -57,7 +57,7 @@ router.get('/', authenticate, requireAdmin(), logActivity, async (req, res, next
 router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at FROM users WHERE id = $1',
+      'SELECT id, name, phone, shop_name, shop_code, roles, shop_settings, is_active, created_at FROM users WHERE id = $1',
       [req.params.id]
     );
 
@@ -95,7 +95,7 @@ router.get('/:id', authenticate, requireAdmin(), logActivity, async (req, res, n
 router.get('/:id/view', authenticate, requireAdmin(), logActivity, async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT id, name, phone, shop_name, shop_code, roles, is_active, created_at, updated_at,
+      `SELECT id, name, phone, shop_name, shop_code, roles, shop_settings, is_active, created_at, updated_at,
               admin_password_hash, manager_password_hash, staff_password_hash
        FROM users WHERE id = $1`,
       [req.params.id]
@@ -156,7 +156,8 @@ router.post('/',
     body('roles').isArray().withMessage('Roles must be an array'),
     body('managerPassword').optional().trim(),
     body('staffPassword').optional().trim(),
-    body('permissions').optional().isObject().withMessage('Permissions must be an object')
+    body('permissions').optional().isObject().withMessage('Permissions must be an object'),
+    body('shop_settings').optional().isObject().withMessage('Shop settings must be an object')
   ],
   async (req, res, next) => {
     try {
@@ -165,7 +166,7 @@ router.post('/',
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, permissions } = req.body;
+      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, permissions, shop_settings } = req.body;
 
       // Validate at least one role
       if (!roles || roles.length === 0) {
@@ -218,13 +219,16 @@ router.post('/',
 
       // Insert user
       const result = await pool.query(
-        `INSERT INTO users (name, phone, shop_name, shop_code, roles, admin_password_hash, manager_password_hash, staff_password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id, name, phone, shop_name, shop_code, roles, is_active, created_at`,
-        [name, phone, shop_name || null, shop_code || null, roles, adminPasswordHash, managerPasswordHash, staffPasswordHash]
+        `INSERT INTO users (name, phone, shop_name, shop_code, roles, admin_password_hash, manager_password_hash, staff_password_hash, shop_settings)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, name, phone, shop_name, shop_code, roles, shop_settings, is_active, created_at`,
+        [name, phone, shop_name || null, shop_code || null, roles, adminPasswordHash, managerPasswordHash, staffPasswordHash, shop_settings ? JSON.stringify(shop_settings) : null]
       );
 
       const newUser = result.rows[0];
+
+      // Determine permitInvoiceDetails flag from shop_settings
+      const permitInvoiceDetails = shop_settings && shop_settings.permitInvoiceDetails === true;
 
       // Save permissions if provided
       if (permissions && typeof permissions === 'object') {
@@ -242,16 +246,29 @@ router.post('/',
               // Otherwise, use defaults
               let finalPermissions;
               if (modulePermissions !== undefined && Array.isArray(modulePermissions)) {
-                // Use provided permissions (even if empty)
-                finalPermissions = modulePermissions;
+                finalPermissions = [...modulePermissions];
               } else {
                 // Use defaults if not provided
                 if (role === 'manager') {
-                  finalPermissions = ['create', 'edit', 'view', 'delete'];
+                  if (module === 'stock_check') {
+                    finalPermissions = ['create', 'edit', 'view', 'delete', 'import'];
+                  } else if (module === 'liter_statement') {
+                    finalPermissions = ['create', 'edit', 'view', 'delete'];
+                  } else {
+                    finalPermissions = ['create', 'edit', 'view', 'delete'];
+                  }
                 } else if (role === 'staff') {
                   finalPermissions = ['create', 'view'];
                 } else {
                   finalPermissions = [];
+                }
+              }
+
+              // Apply permitInvoiceDetails from shop_settings (overrides permissions object)
+              if (module === 'liter_statement') {
+                finalPermissions = finalPermissions.filter(p => p !== 'permit_invoice_details');
+                if (permitInvoiceDetails) {
+                  finalPermissions.push('permit_invoice_details');
                 }
               }
               
@@ -271,9 +288,25 @@ router.post('/',
           if (role === 'manager' || role === 'staff') {
             const modules = ['daily_business', 'stock_check', 'liter_statement'];
             for (const module of modules) {
-              const defaultPermissions = role === 'manager' 
-                ? ['create', 'edit', 'view', 'delete']
-                : ['create', 'view'];
+              let defaultPermissions;
+              if (role === 'manager') {
+                if (module === 'stock_check') {
+                  defaultPermissions = ['create', 'edit', 'view', 'delete', 'import'];
+                } else if (module === 'liter_statement') {
+                  defaultPermissions = ['create', 'edit', 'view', 'delete'];
+                } else {
+                  defaultPermissions = ['create', 'edit', 'view', 'delete'];
+                }
+              } else if (role === 'staff') {
+                defaultPermissions = ['create', 'view'];
+              } else {
+                defaultPermissions = [];
+              }
+
+              // Apply permitInvoiceDetails from shop_settings
+              if (module === 'liter_statement' && permitInvoiceDetails) {
+                defaultPermissions.push('permit_invoice_details');
+              }
               
               await pool.query(
                 `INSERT INTO user_role_permissions (user_id, role, module, permissions)
@@ -327,7 +360,8 @@ router.put('/:id',
     body('managerPassword').optional().trim(),
     body('staffPassword').optional().trim(),
     body('is_active').optional().isBoolean(),
-    body('permissions').optional().isObject().withMessage('Permissions must be an object')
+    body('permissions').optional().isObject().withMessage('Permissions must be an object'),
+    body('shop_settings').optional().isObject().withMessage('Shop settings must be an object')
   ],
   async (req, res, next) => {
     try {
@@ -337,7 +371,7 @@ router.put('/:id',
       }
 
       const { id } = req.params;
-      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, is_active, permissions } = req.body;
+      const { name, phone, shop_name, shop_code, roles, adminPassword, managerPassword, staffPassword, is_active, permissions, shop_settings } = req.body;
 
       // Check if user exists
       const existingUser = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -396,6 +430,10 @@ router.put('/:id',
         updates.push(`is_active = $${paramCount++}`);
         values.push(is_active);
       }
+      if (shop_settings !== undefined) {
+        updates.push(`shop_settings = $${paramCount++}`);
+        values.push(shop_settings !== null ? JSON.stringify(shop_settings) : null);
+      }
 
       // Handle password updates - only update if password is provided and not empty
       if (adminPassword !== undefined && adminPassword !== null && adminPassword !== '') {
@@ -431,7 +469,7 @@ router.put('/:id',
 
       const result = await pool.query(
         `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramCount}
-         RETURNING id, name, phone, shop_name, shop_code, roles, is_active, created_at, updated_at`,
+         RETURNING id, name, phone, shop_name, shop_code, roles, shop_settings, is_active, created_at, updated_at`,
         values
       );
 
@@ -444,9 +482,17 @@ router.put('/:id',
         // Get final roles after update (use updated roles if provided, otherwise use existing)
         const finalRoles = roles ? roles.map(r => r.toLowerCase()) : 
           (updatedUser.roles ? updatedUser.roles.map(r => r.toLowerCase()) : []);
+
+        // Determine permitInvoiceDetails from the (possibly updated) shop_settings
+        // If shop_settings was not sent in this request, fetch the current value from DB
+        let resolvedShopSettings = shop_settings;
+        if (resolvedShopSettings === undefined) {
+          const ssResult = await pool.query('SELECT shop_settings FROM users WHERE id = $1', [id]);
+          resolvedShopSettings = ssResult.rows[0]?.shop_settings || null;
+        }
+        const permitInvoiceDetailsUpdate = resolvedShopSettings && resolvedShopSettings.permitInvoiceDetails === true;
         
         // Process permissions for all roles in the permissions object
-        // This allows admin to update permissions for any role, even if roles are being changed
         const rolesToProcess = Object.keys(permissions).filter(r => r === 'manager' || r === 'staff');
         
         for (const role of rolesToProcess) {
@@ -464,13 +510,20 @@ router.put('/:id',
                   [id, role, module]
                 );
               } else {
-                // Update or insert permissions
+                // Override permit_invoice_details based on shop_settings
+                let finalPerms = [...modulePermissions];
+                if (module === 'liter_statement') {
+                  finalPerms = finalPerms.filter(p => p !== 'permit_invoice_details');
+                  if (permitInvoiceDetailsUpdate) {
+                    finalPerms.push('permit_invoice_details');
+                  }
+                }
                 await pool.query(
                   `INSERT INTO user_role_permissions (user_id, role, module, permissions)
                    VALUES ($1, $2, $3, $4)
                    ON CONFLICT (user_id, role, module) DO UPDATE
                    SET permissions = $4, updated_at = CURRENT_TIMESTAMP`,
-                  [id, role, module, modulePermissions]
+                  [id, role, module, finalPerms]
                 );
               }
             }
@@ -484,6 +537,29 @@ router.put('/:id',
             await pool.query(
               `DELETE FROM user_role_permissions WHERE user_id = $1 AND role = $2`,
               [id, removedRole]
+            );
+          }
+        }
+      } else if (shop_settings !== undefined) {
+        // shop_settings changed but no explicit permissions object — update permit_invoice_details
+        // for all current roles based on the new shop_settings value
+        const permitInvoiceDetailsUpdate = shop_settings && shop_settings.permitInvoiceDetails === true;
+        const finalRoles = roles ? roles.map(r => r.toLowerCase()) :
+          (updatedUser.roles ? updatedUser.roles.map(r => r.toLowerCase()) : []);
+        for (const role of ['manager', 'staff']) {
+          if (!finalRoles.includes(role)) continue;
+          const permResult = await pool.query(
+            `SELECT permissions FROM user_role_permissions WHERE user_id = $1 AND role = $2 AND module = 'liter_statement'`,
+            [id, role]
+          );
+          if (permResult.rows.length > 0) {
+            let perms = permResult.rows[0].permissions || [];
+            perms = perms.filter(p => p !== 'permit_invoice_details');
+            if (permitInvoiceDetailsUpdate) perms.push('permit_invoice_details');
+            await pool.query(
+              `UPDATE user_role_permissions SET permissions = $1, updated_at = CURRENT_TIMESTAMP
+               WHERE user_id = $2 AND role = $3 AND module = 'liter_statement'`,
+              [perms, id, role]
             );
           }
         }

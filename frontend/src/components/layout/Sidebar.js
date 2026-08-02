@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChangePasswordModal from '../modals/ChangePasswordModal';
+import SettingsModal from '../modals/SettingsModal';
 import Button from '../common/Button';
 
 const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => {
   const { logout, user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const menuItems = [
@@ -107,6 +109,17 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
               <Button
                 variant="outline"
                 fullWidth
+                icon="fa-cog"
+                onClick={() => {
+                  setSettingsOpen(true);
+                  setSidebarOpen(false);
+                }}
+              >
+                Settings
+              </Button>
+              <Button
+                variant="outline"
+                fullWidth
                 icon="fa-key"
                 onClick={() => {
                   setChangePasswordOpen(true);
@@ -131,6 +144,10 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
       <ChangePasswordModal
         isOpen={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
+      />
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
       />
     </>
   );

@@ -61,7 +61,7 @@ const AddBrandModal = ({ isOpen, onClose, onSuccess, categoryId, excludeBrandIds
   const fetchCategories = async () => {
     try {
       const response = await api.get('/stock/categories');
-      const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER'];
+      const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER', 'NON-ALCOHOL'];
       const allCategories = response.data.categories || [];
       const ordered = categoryOrder
         .map(name => allCategories.find(c => c.name === name))

@@ -247,9 +247,11 @@ const UsersPage = ({ onNavigate }) => {
                       <Td>
                         <div className="flex gap-2 flex-wrap">
                           <Button size="sm" variant="secondary" icon="fa-eye" onClick={() => handleView(user)} aria-label={`View ${user.name}`}>View</Button>
-                          <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} aria-label={`Edit ${user.name}`}>Edit</Button>
                           {!isAdminRole(user.roles) && (
-                            <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} aria-label={`Delete ${user.name}`}>Delete</Button>
+                            <>
+                              <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} aria-label={`Edit ${user.name}`}>Edit</Button>
+                              <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} aria-label={`Delete ${user.name}`}>Delete</Button>
+                            </>
                           )}
                         </div>
                       </Td>
@@ -288,9 +290,11 @@ const UsersPage = ({ onNavigate }) => {
                   )}
                   <div className="flex gap-2 flex-wrap pt-1">
                     <Button size="sm" variant="secondary" icon="fa-eye" onClick={() => handleView(user)} className="flex-1">View</Button>
-                    <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} className="flex-1">Edit</Button>
                     {!isAdminRole(user.roles) && (
-                      <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} className="flex-1">Delete</Button>
+                      <>
+                        <Button size="sm" icon="fa-edit" onClick={() => handleEdit(user)} className="flex-1">Edit</Button>
+                        <Button size="sm" variant="danger" icon="fa-trash" onClick={() => handleDelete(user.id, user.roles)} className="flex-1">Delete</Button>
+                      </>
                     )}
                   </div>
                 </div>

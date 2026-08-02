@@ -11,6 +11,7 @@ import PageHeader from '../common/PageHeader';
 import EmptyState from '../common/EmptyState';
 import { LoadingState } from '../common/Spinner';
 import { Table, THead, Th, Tr, Td } from '../common/Table';
+import ImportBrandsModal from '../ImportBrandsModal';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -19,7 +20,7 @@ if (typeof window !== 'undefined') {
 }
 
 const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
-  const { hasPermission } = useAuth();
+  const { hasPermission, enableStockCheckBrandDeletion } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -48,12 +49,13 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   const [mlFilter, setMlFilter] = useState('');
   const [packageFilter, setPackageFilter] = useState('');
   const [showAddBrandModal, setShowAddBrandModal] = useState(false);
+  const [showImportBrandsModal, setShowImportBrandsModal] = useState(false);
   
   // Current stock state: { CATEGORY_NAME: [{ id, name, size, ob, count, invoicePrice, mrpPrice, sellingPrice }] }
   const [currentStockState, setCurrentStockState] = useState({});
 
   // Category order for display
-  const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER'];
+  const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER', 'NON-ALCOHOL'];
 
   useEffect(() => {
     fetchCategories();
@@ -710,6 +712,10 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     }
   };
 
+  const handleBrandsImported = () => {
+    loadStockTemplate(checkDate);
+  };
+
   const removeBrand = async (categoryName, index) => {
     const category = categories.find(c => c.name === categoryName);
     if (!category) return;
@@ -1256,7 +1262,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               {hasPermission('stock_check', 'edit') && (
                                 <Button size="sm" variant="success" icon="fa-edit" onClick={() => editRecord(record.id)}>Edit</Button>
                               )}
-                              {hasPermission('stock_check', 'delete') && (
+                              {enableStockCheckBrandDeletion && hasPermission('stock_check', 'delete') && (
                                 <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteRecord(record.id)}>Delete</Button>
                               )}
                               {hasPermission('stock_check', 'view') && (
@@ -1307,7 +1313,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                         {hasPermission('stock_check', 'edit') && (
                           <Button size="sm" variant="success" icon="fa-edit" onClick={() => editRecord(record.id)} className="flex-1">Edit</Button>
                         )}
-                        {hasPermission('stock_check', 'delete') && (
+                        {enableStockCheckBrandDeletion && hasPermission('stock_check', 'delete') && (
                           <Button size="sm" variant="danger" icon="fa-trash" onClick={() => deleteRecord(record.id)} className="flex-1">Delete</Button>
                         )}
                         {hasPermission('stock_check', 'view') && (
@@ -1440,162 +1446,211 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         }
       `}</style>
 
-      {/* Header */}
-      <div className="sticky top-0 z-30 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md rounded-xl p-2 sm:p-2.5 mb-4 shadow-md border border-slate-200/50 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 transition-all">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
-            <i className="fas fa-boxes text-xs"></i>
-          </div>
-          <div>
-            <h1 className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
-              {isViewMode ? 'View Stock' : 'Stock Check'}
-              <span className={`text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${isViewMode ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 border border-indigo-100' : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100'}`}>
-                {isViewMode ? 'Read Only' : 'Active'}
-              </span>
-            </h1>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2.5 ml-auto md:ml-0">
-          <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 rounded-lg px-2 py-1 shrink-0">
-            <label htmlFor="stock-check-date" className="text-[10px] font-semibold text-slate-500 flex items-center gap-0.5 shrink-0">
-              <i className="far fa-calendar text-[9px]"></i> Date:
-            </label>
-            <input
-              id="stock-check-date"
-              type="date"
-              value={checkDate}
-              onChange={(e) => setCheckDate(e.target.value)}
-              disabled={isViewMode}
-              className="bg-transparent border-none outline-none text-xs font-semibold text-slate-700 w-[100px] py-0 px-0 focus:ring-0 focus:border-none"
-            />
+      {/* Sticky Header, Tabs & Filters Container */}
+      <div className="sticky top-0 z-30 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-md pt-1.5 pb-2 mb-2 sm:pt-2 sm:pb-3 sm:mb-3 space-y-2 sm:space-y-3 -mx-4 px-4 sm:-mx-6 sm:px-6">
+        {/* Header */}
+        <div className="bg-white dark:bg-slate-800 rounded-xl p-1.5 sm:p-2.5 shadow-md border border-slate-200/50 flex flex-wrap md:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5 transition-all">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
+              <i className="fas fa-boxes text-[10px] sm:text-xs"></i>
+            </div>
+            <div>
+              <h1 className="text-xs sm:text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1 sm:gap-1.5">
+                {isViewMode ? 'View Stock' : 'Stock Check'}
+                <span className={`text-[7px] sm:text-[8px] px-1 sm:px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider ${isViewMode ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 border border-indigo-100' : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100'}`}>
+                  {isViewMode ? 'Read Only' : 'Active'}
+                </span>
+              </h1>
+            </div>
           </div>
 
-          <div className="flex gap-1 items-center shrink-0">
-            {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+          <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto md:ml-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-50 dark:bg-slate-900 border border-slate-200 rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 shrink-0">
+              <label htmlFor="stock-check-date" className="text-[9px] sm:text-[10px] font-semibold text-slate-500 flex items-center gap-0.5 shrink-0">
+                <i className="far fa-calendar text-[8px] sm:text-[9px]"></i> Date:
+              </label>
+              <input
+                id="stock-check-date"
+                type="date"
+                value={checkDate}
+                onChange={(e) => setCheckDate(e.target.value)}
+                disabled={isViewMode}
+                className="bg-transparent border-none outline-none text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200 w-[85px] sm:w-[100px] py-0 px-0 focus:ring-0 focus:border-none"
+              />
+            </div>
+
+            <div className="flex gap-1 items-center shrink-0 ml-auto sm:ml-0">
+              {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                <button 
+                  onClick={saveStockCheck}
+                  className="flex items-center justify-center gap-0.5 sm:gap-1 px-2 py-1 sm:px-3 sm:py-1.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg text-[10px] sm:text-xs font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 shrink-0"
+                >
+                  <i className="fas fa-save text-[9px] sm:text-xs"></i> Save Check
+                </button>
+              )}
               <button 
-                onClick={saveStockCheck}
-                className="flex items-center justify-center gap-1 px-3 py-1.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg text-xs font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 shrink-0"
+                onClick={showRecordsList}
+                className="flex items-center justify-center gap-0.5 sm:gap-1 px-2 py-1 sm:px-3 sm:py-1.5 bg-white dark:bg-slate-800 border border-slate-200 text-slate-700 dark:text-slate-200 rounded-lg text-[10px] sm:text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 active:bg-slate-100 transition-all duration-150 shadow-sm shrink-0"
               >
-                <i className="fas fa-save"></i> Save Check
+                <i className="fas fa-arrow-left text-[9px] sm:text-xs"></i> Back
               </button>
-            )}
-            <button 
-              onClick={showRecordsList}
-              className="flex items-center justify-center gap-1 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 active:bg-slate-100 transition-all duration-150 shadow-sm shrink-0"
-            >
-              <i className="fas fa-arrow-left"></i> Back
-            </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Removed category setup warning message as requested */}
+        {/* Category Tabs */}
+        <div className="bg-slate-100/80 backdrop-blur-sm rounded-2xl p-0.5 sm:p-1 border border-slate-200/50 flex gap-1 sm:gap-1.5 overflow-x-auto w-full shadow-inner custom-scrollbar" style={{ WebkitOverflowScrolling: 'touch' }}>
+          {categories.map((category) => {
+            const isActive = activeCategory === category.id;
+            const brandCount = currentStockState[category.name]?.length || 0;
+            return (
+              <button
+                key={category.id}
+                onClick={() => setActiveCategory(category.id)}
+                className={`whitespace-nowrap px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg font-bold text-[10px] sm:text-xs border transition-all duration-200 shrink-0 flex items-center gap-1 sm:gap-1.5 ${
+                  isActive
+                    ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20 border-transparent hover:shadow-lg'
+                    : 'bg-white dark:bg-slate-800/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
+                }`}
+              >
+                <span>{category.name === 'RTD' ? 'RTD (breezer)' : category.name}</span>
+                <span className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[8px] sm:text-[10px] font-bold ${
+                  isActive 
+                    ? 'bg-white text-primary' 
+                    : brandCount > 0 
+                      ? 'bg-primary/10 text-primary' 
+                      : 'bg-slate-200 text-slate-400'
+                }`}>
+                  {brandCount}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* Category Tabs */}
-      <div className="bg-slate-100/80 backdrop-blur-sm rounded-2xl p-1.5 mb-4 border border-slate-200/50 flex gap-1.5 overflow-x-auto w-full shadow-inner custom-scrollbar" style={{ WebkitOverflowScrolling: 'touch' }}>
-        {categories.map((category) => {
-          const isActive = activeCategory === category.id;
-          const brandCount = currentStockState[category.name]?.length || 0;
-          return (
-            <button
-              key={category.id}
-              onClick={() => setActiveCategory(category.id)}
-              className={`whitespace-nowrap px-3 py-1.5 rounded-lg font-bold text-xs border transition-all duration-200 shrink-0 flex items-center gap-1.5 ${
-                isActive
-                  ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20 border-transparent hover:shadow-lg'
-                  : 'bg-white dark:bg-slate-800/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
-              }`}
-            >
-              <span>{category.name === 'RTD' ? 'RTD (breezer)' : category.name}</span>
-              <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                isActive 
-                  ? 'bg-white text-primary' 
-                  : brandCount > 0 
-                    ? 'bg-primary/10 text-primary' 
-                    : 'bg-slate-200 text-slate-400'
-              }`}>
-                {brandCount}
-              </span>
-            </button>
-          );
-        })}
+        {/* Filters & Actions Panel */}
+        <div className="bg-white dark:bg-slate-800 rounded-xl p-1.5 sm:p-2.5 shadow-md border border-slate-200/50">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 sm:gap-2.5">
+            {/* Left: Category Title & Actions (Compact on Mobile) */}
+            <div className="flex items-center justify-between lg:justify-start gap-3 w-full lg:w-auto">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-xs sm:text-base font-bold text-slate-800 dark:text-slate-100">
+                  {activeCategoryName === 'RTD' ? 'RTD (breezer)' : (activeCategoryName || 'Module')}
+                </h2>
+                <span className="text-[8px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 rounded font-bold font-mono">
+                  {filteredBrands.length} {filteredBrands.length === 1 ? 'brand' : 'brands'}
+                </span>
+              </div>
+              
+              {/* Actions on Mobile (Compact) */}
+              {!isViewMode && (hasPermission('stock_check', 'import') || (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) && (
+                <div className="flex gap-1 sm:gap-1.5 lg:hidden">
+                  {hasPermission('stock_check', 'import') && (
+                    <button 
+                      onClick={() => setShowImportBrandsModal(true)}
+                      className="flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] sm:text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
+                      title="Import Brands"
+                    >
+                      <i className="fas fa-file-import"></i>
+                    </button>
+                  )}
+                  {(currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                    <button 
+                      onClick={() => setShowAddBrandModal(true)}
+                      className="flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 bg-primary hover:bg-primary-dark text-white rounded-lg text-[10px] sm:text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
+                      title="Add Brand"
+                    >
+                      <i className="fas fa-plus"></i>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Search & Filters & Desktop Actions */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto">
+              {/* Search */}
+              <div className="relative flex-1 sm:flex-none w-full sm:w-[160px] md:w-[200px]">
+                <span className="absolute inset-y-0 left-0 pl-2 sm:pl-2.5 flex items-center pointer-events-none">
+                  <i className="fas fa-search text-slate-400 text-[10px] sm:text-xs"></i>
+                </span>
+                <input
+                  id="stock-brand-search"
+                  type="text"
+                  placeholder="Search brand..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-7 sm:pl-8 pr-2 py-1 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 outline-none text-[10px] sm:text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm font-medium dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              {/* Size filter */}
+              <div className="relative flex-1 sm:flex-none w-[48%] sm:w-auto">
+                <select
+                  id="stock-ml-filter"
+                  value={mlFilter}
+                  onChange={(e) => setMlFilter(e.target.value)}
+                  className="w-full sm:w-auto pl-1.5 pr-6 sm:pl-2 sm:pr-7 py-1 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 outline-none text-[10px] sm:text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium dark:text-slate-100"
+                >
+                  <option value="">All Sizes</option>
+                  <option value="180ml">180ml</option>
+                  <option value="375ml">375ml</option>
+                  <option value="500ml">500ml</option>
+                  <option value="750ml">750ml</option>
+                  <option value="1000ml">1000ml</option>
+                  <option value="1ltr">1LTR</option>
+                </select>
+                <span className="absolute inset-y-0 right-0 pr-2 sm:pr-2.5 flex items-center pointer-events-none">
+                  <i className="fas fa-chevron-down text-slate-400 text-[8px] sm:text-[9px]"></i>
+                </span>
+              </div>
+
+              {/* Pack filter */}
+              <div className="relative flex-1 sm:flex-none w-[48%] sm:w-auto">
+                <select
+                  id="stock-package-filter"
+                  value={packageFilter}
+                  onChange={(e) => setPackageFilter(e.target.value)}
+                  className="w-full sm:w-auto pl-1.5 pr-6 sm:pl-2 sm:pr-7 py-1 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 outline-none text-[10px] sm:text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium dark:text-slate-100"
+                >
+                  <option value="">All Packaging</option>
+                  <option value="BTL">BTL (Bottle)</option>
+                  <option value="TPACK">TPACK (Tetra Pack)</option>
+                  <option value="CAN">CAN</option>
+                </select>
+                <span className="absolute inset-y-0 right-0 pr-2 sm:pr-2.5 flex items-center pointer-events-none">
+                  <i className="fas fa-chevron-down text-slate-400 text-[8px] sm:text-[9px]"></i>
+                </span>
+              </div>
+
+              {/* Desktop Actions */}
+              {!isViewMode && (hasPermission('stock_check', 'import') || (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) && (
+                <div className="hidden lg:flex gap-2 shrink-0">
+                  {hasPermission('stock_check', 'import') && (
+                    <button 
+                      onClick={() => setShowImportBrandsModal(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
+                    >
+                      <i className="fas fa-file-import text-xs"></i> Import Brands
+                    </button>
+                  )}
+                  {(currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                    <button 
+                      onClick={() => setShowAddBrandModal(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
+                    >
+                      <i className="fas fa-plus text-xs"></i> Add Brand
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Main Card */}
       <Card padding="none" className="p-3 sm:p-4 shadow-lg border border-slate-200/60 rounded-2xl overflow-hidden bg-white dark:bg-slate-800">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-slate-800">
-              {activeCategoryName === 'RTD' ? 'RTD (breezer)' : (activeCategoryName || 'Module')}
-            </h2>
-            <span className="text-[10px] px-2 py-0.5 bg-slate-100 text-slate-500 rounded font-bold font-mono">
-              {filteredBrands.length} {filteredBrands.length === 1 ? 'brand' : 'brands'}
-            </span>
-          </div>
-          
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 sm:flex-none">
-              <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none">
-                <i className="fas fa-search text-slate-400 text-xs"></i>
-              </span>
-              <input
-                id="stock-brand-search"
-                type="text"
-                placeholder="Search brand..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full sm:w-auto pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-200 outline-none text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm font-medium"
-              />
-            </div>
-            
-            <div className="relative flex-1 sm:flex-none">
-              <select
-                id="stock-ml-filter"
-                value={mlFilter}
-                onChange={(e) => setMlFilter(e.target.value)}
-                className="w-full sm:w-auto pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-200 outline-none text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
-              >
-                <option value="">All Sizes</option>
-                <option value="180ml">180ml</option>
-                <option value="375ml">375ml</option>
-                <option value="500ml">500ml</option>
-                <option value="750ml">750ml</option>
-                <option value="1000ml">1000ml</option>
-                <option value="1ltr">1LTR</option>
-              </select>
-              <span className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
-                <i className="fas fa-chevron-down text-slate-400 text-[9px]"></i>
-              </span>
-            </div>
-
-            <div className="relative flex-1 sm:flex-none">
-              <select
-                id="stock-package-filter"
-                value={packageFilter}
-                onChange={(e) => setPackageFilter(e.target.value)}
-                className="w-full sm:w-auto pl-2.5 pr-7 py-1.5 rounded-lg border border-slate-200 outline-none text-xs bg-white dark:bg-slate-800 cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm appearance-none font-medium"
-              >
-                <option value="">All Packaging</option>
-                <option value="BTL">BTL (Bottle)</option>
-                <option value="TPACK">TPACK (Tetra Pack)</option>
-                <option value="CAN">CAN</option>
-              </select>
-              <span className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none">
-                <i className="fas fa-chevron-down text-slate-400 text-[9px]"></i>
-              </span>
-            </div>
-
-            {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
-              <button 
-                onClick={() => setShowAddBrandModal(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-dark text-white rounded-lg text-xs font-semibold hover:shadow-lg transition-all duration-150 shrink-0"
-              >
-                <i className="fas fa-plus text-xs"></i> Add Brand
-              </button>
-            )}
-          </div>
-        </div>
 
         {/* Brand Table */}
         <div
@@ -1613,7 +1668,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[60px]">S.No</th>
-                <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-left border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider min-w-[320px] w-[35%] break-words">Brand Name</th>
+                <th className="sticky top-0 left-0 bg-slate-50 dark:bg-slate-900 z-20 px-4 py-4 text-left border-b border-r border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-500 uppercase tracking-wider min-w-[320px] w-[35%] break-words">Brand Name</th>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[100px]">ML/LTR</th>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Opening</th>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Purchase</th>
@@ -1622,7 +1677,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Closing</th>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[130px]">Selling Price</th>
                 <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-right border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[140px]">Sales Income</th>
-                {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                {enableStockCheckBrandDeletion && !isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                   <th className="sticky top-0 bg-slate-50 z-10 px-4 py-4 text-center border-b border-slate-200 text-xs font-bold text-slate-500 uppercase tracking-wider w-[80px]">Actions</th>
                 )}
               </tr>
@@ -1631,7 +1686,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 {filteredBrands.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={(10 + ((!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) ? 1 : 0))}
+                      colSpan={(10 + ((enableStockCheckBrandDeletion && !isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create'))) ? 1 : 0))}
                       className="text-center py-12 text-slate-400 text-sm font-medium"
                     >
                       <div className="flex flex-col items-center gap-2">
@@ -1664,7 +1719,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       </td>
 
                       {/* Brand Name */}
-                      <td className="px-4 py-3.5 text-left border-b border-slate-100 text-sm max-w-[450px] break-words whitespace-normal">
+                      <td className="sticky left-0 bg-white dark:bg-slate-800 z-10 px-4 py-3.5 text-left border-b border-r border-slate-100 dark:border-slate-700 text-sm max-w-[450px] break-words whitespace-normal">
                         {isReadOnly ? (
                           <div className="font-semibold text-slate-800 text-sm max-w-[380px] break-words leading-tight py-1">
                             {brand.name.replace(/\s*-\s*(BTL|TPACK|CAN)$/i, '')}
@@ -1716,6 +1771,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
                               } else {
@@ -1748,6 +1804,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
                               } else {
@@ -1792,6 +1849,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
                               } else {
@@ -1825,6 +1883,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '') {
                                 updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
                               } else {
@@ -1850,7 +1909,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       </td>
 
                       {/* Actions */}
-                      {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                      {enableStockCheckBrandDeletion && !isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                         <td className="px-4 py-3.5 text-center border-b border-slate-100 text-sm w-[80px]">
                           <button 
                             onClick={() => removeBrand(activeCategoryName, actualIdx)} 
@@ -1952,6 +2011,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.openingBalance === 0 || brand.openingBalance === null || brand.openingBalance === undefined ? '' : brand.openingBalance}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'openingBalance', val === '-' ? '' : val);
                               } else {
@@ -1981,6 +2041,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.purchase === 0 || brand.purchase === null || brand.purchase === undefined ? '' : brand.purchase}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'purchase', val === '-' ? '' : val);
                               } else {
@@ -2010,6 +2071,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.closingBalance === 0 || brand.closingBalance === null || brand.closingBalance === undefined ? '' : brand.closingBalance}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '' || val === '-') {
                                 updateBrandField(activeCategoryName, actualIdx, 'closingBalance', val === '-' ? '' : val);
                               } else {
@@ -2040,6 +2102,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                             value={brand.sellingPrice === 0 || brand.sellingPrice === null || brand.sellingPrice === undefined ? '' : brand.sellingPrice}
                             onChange={(e) => {
                               const val = e.target.value;
+                              if (val.replace(/[^0-9]/g, '').length > 7) return;
                               if (val === '') {
                                 updateBrandField(activeCategoryName, actualIdx, 'sellingPrice', '');
                               } else {
@@ -2065,7 +2128,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                       <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono">₹{(brand.salesIncome ?? 0).toFixed(2)}</span>
                     </div>
 
-                    {canEdit && (
+                    {enableStockCheckBrandDeletion && canEdit && (
                       <button
                         onClick={() => removeBrand(activeCategoryName, actualIdx)}
                         className="w-full h-11 rounded-lg bg-rose-50 text-rose-500 hover:bg-rose-500 hover:text-white flex items-center justify-center gap-2 transition-all duration-150 border border-rose-100 hover:border-transparent shadow-sm font-semibold text-sm"
@@ -2108,6 +2171,15 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           onSuccess={handleBrandsAdded}
           categoryId={activeCategory}
           excludeBrandIds={currentBrands.map(b => b.brandId || b.id).filter(Boolean)}
+        />
+      )}
+
+      {/* Import Brands Modal */}
+      {showImportBrandsModal && (
+        <ImportBrandsModal
+          isOpen={showImportBrandsModal}
+          onClose={() => setShowImportBrandsModal(false)}
+          onSuccess={handleBrandsImported}
         />
       )}
     </div>

@@ -14,11 +14,12 @@ const permissionDisplayNames = {
   create: 'Create',
   view: 'Read',
   edit: 'Update',
-  delete: 'Delete'
+  delete: 'Delete',
+  import: 'Import Brand'
 };
 
 // Permission order for consistent display
-const permissionOrder = ['create', 'view', 'edit', 'delete'];
+const permissionOrder = ['create', 'view', 'edit', 'delete', 'import'];
 
 const emptyPermissionState = () => ({ daily_business: [], stock_check: [], liter_statement: [] });
 

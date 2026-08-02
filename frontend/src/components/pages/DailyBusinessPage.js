@@ -180,7 +180,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
 
       setFormData(prev => ({
         ...prev,
-        opening_balance: Number(opening_balance).toFixed(2)
+        opening_balance: Math.round(Number(opening_balance)).toString()
       }));
       setOpeningBalanceMeta({
         autoApplied: true,
@@ -367,6 +367,16 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       }
     }
     
+    // Max length 7 validation & integer only for numeric inputs
+    if (e.target.type === 'number') {
+      if (value.includes('.') || value.includes('e') || value.includes('E') || value.includes('-') || value.includes('+')) {
+        return;
+      }
+      if (value.length > 7) {
+        return;
+      }
+    }
+    
     setFormData(prev => ({
       ...prev,
       [name]: value
@@ -416,6 +426,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         // Allow spaces - just limit total length to prevent abuse
         updated[field] = value.toString().slice(0, 200);
       } else {
+        if (value.includes('.') || value.includes('e') || value.includes('E') || value.includes('-') || value.includes('+')) {
+          return prev;
+        }
+        if (value.length > 7) {
+          return prev;
+        }
         updated[field] = value;
       }
       next[index] = updated;
@@ -424,7 +440,10 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const addExpenseRow = () => {
-    setExpenses(prev => [...prev, { reason: '', amount: '' }]);
+    setExpenses(prev => {
+      if (prev.length >= 20) return prev;
+      return [...prev, { reason: '', amount: '' }];
+    });
   };
 
   const removeExpenseRow = (index) => {
@@ -541,7 +560,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     const existing = parseExpenseDetails(record.other_expenses_details);
     const mapped = existing.map(item => ({
       reason: item.reason || item.name || '',
-      amount: item.amount ?? ''
+      amount: item.amount !== undefined && item.amount !== null && item.amount !== '' ? Math.round(Number(item.amount)).toString() : ''
     }));
 
     const ensureMandatory = (list) => {
@@ -558,11 +577,11 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
     }
 
     const legacy = [
-      { reason: 'Excise Person', amount: record.excise_person },
-      { reason: 'Police Person', amount: record.police_person },
-      { reason: 'Food', amount: record.food },
-      { reason: 'Salary Payment', amount: record.salary_payment },
-      { reason: 'Other Expenses', amount: record.other_expenses }
+      { reason: 'Excise Person', amount: record.excise_person !== undefined && record.excise_person !== null && record.excise_person !== '' ? Math.round(Number(record.excise_person)).toString() : '' },
+      { reason: 'Police Person', amount: record.police_person !== undefined && record.police_person !== null && record.police_person !== '' ? Math.round(Number(record.police_person)).toString() : '' },
+      { reason: 'Food', amount: record.food !== undefined && record.food !== null && record.food !== '' ? Math.round(Number(record.food)).toString() : '' },
+      { reason: 'Salary Payment', amount: record.salary_payment !== undefined && record.salary_payment !== null && record.salary_payment !== '' ? Math.round(Number(record.salary_payment)).toString() : '' },
+      { reason: 'Other Expenses', amount: record.other_expenses !== undefined && record.other_expenses !== null && record.other_expenses !== '' ? Math.round(Number(record.other_expenses)).toString() : '' }
     ].filter(item => parseNum(item.amount) > 0);
 
     return ensureMandatory(legacy.length ? legacy : []);
@@ -571,17 +590,17 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   const handleEdit = (record) => {
     setFormData({
       business_date: record.business_date,
-      opening_balance: record.opening_balance || '',
-      cash: record.cash || '',
-      gpay: record.gpay || '',
-      debit_card: record.debit_card || '',
-      credit_card: record.credit_card || '',
-      excise_person: record.excise_person || '',
-      police_person: record.police_person || '',
-      food: record.food || '',
-      salary_payment: record.salary_payment || '',
-      other_expenses: record.other_expenses || '',
-      cash_received: record.cash_received || ''
+      opening_balance: record.opening_balance !== undefined && record.opening_balance !== null && record.opening_balance !== '' ? Math.round(Number(record.opening_balance)).toString() : '',
+      cash: record.cash !== undefined && record.cash !== null && record.cash !== '' ? Math.round(Number(record.cash)).toString() : '',
+      gpay: record.gpay !== undefined && record.gpay !== null && record.gpay !== '' ? Math.round(Number(record.gpay)).toString() : '',
+      debit_card: record.debit_card !== undefined && record.debit_card !== null && record.debit_card !== '' ? Math.round(Number(record.debit_card)).toString() : '',
+      credit_card: record.credit_card !== undefined && record.credit_card !== null && record.credit_card !== '' ? Math.round(Number(record.credit_card)).toString() : '',
+      excise_person: record.excise_person !== undefined && record.excise_person !== null && record.excise_person !== '' ? Math.round(Number(record.excise_person)).toString() : '',
+      police_person: record.police_person !== undefined && record.police_person !== null && record.police_person !== '' ? Math.round(Number(record.police_person)).toString() : '',
+      food: record.food !== undefined && record.food !== null && record.food !== '' ? Math.round(Number(record.food)).toString() : '',
+      salary_payment: record.salary_payment !== undefined && record.salary_payment !== null && record.salary_payment !== '' ? Math.round(Number(record.salary_payment)).toString() : '',
+      other_expenses: record.other_expenses !== undefined && record.other_expenses !== null && record.other_expenses !== '' ? Math.round(Number(record.other_expenses)).toString() : '',
+      cash_received: record.cash_received !== undefined && record.cash_received !== null && record.cash_received !== '' ? Math.round(Number(record.cash_received)).toString() : ''
     });
     setExpenses(buildExpensesFromRecord(record));
     setEditingRecord(record);
@@ -624,7 +643,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const formatAmountForPdf = (value) => {
-    return `INR ${Number(value || 0).toFixed(2)}`;
+    return `INR ${Math.round(Number(value || 0)).toLocaleString('en-IN')}`;
   };
 
   // Prevent wheel and arrow key events on number inputs
@@ -633,7 +652,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   };
 
   const handleNumberInputKeyDown = (e) => {
-    if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+    if (['ArrowUp', 'ArrowDown', '.', 'e', 'E', '+', '-'].includes(e.key)) {
       e.preventDefault();
     }
   };
@@ -924,34 +943,72 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3 md:px-4 py-2 sm:py-3">
       {/* Header */}
-      <PageHeader
-        icon="fa-business-time"
-        title="Daily Business Tracker"
-        subtitle="Track your daily income and expenses with advanced analytics"
-        compact={true}
-        className="!mb-3"
-        actions={!showForm && hasPermission('daily_business', 'create') && (
-          <Button
-            fullWidth
-            className="sm:w-auto"
-            icon="fa-plus"
-            onClick={() => {
-              // Set default date to next consecutive date when opening form
-              if (latestDate) {
-                const nextDate = new Date(latestDate);
-                nextDate.setDate(nextDate.getDate() + 1);
-                setFormData(prev => ({
-                  ...prev,
-                  business_date: nextDate.toISOString().split('T')[0]
-                }));
-              }
-              setShowForm(true);
-            }}
-          >
-            New Entry
-          </Button>
-        )}
-      />
+      {/* Sticky UI Header Wrapper */}
+      <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 shadow-sm p-4 -mx-2 sm:-mx-3 md:-mx-4 mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-3 rounded-b-2xl border-b border-slate-200 dark:border-slate-700">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
+            <i className="fas fa-business-time text-sm"></i>
+          </div>
+          <div>
+            <h1 className="text-lg font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              Daily Business Tracker
+            </h1>
+            <p className="text-[11px] mt-0.5 text-slate-500 dark:text-slate-400">
+              Track your daily income and expenses with advanced analytics
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap w-full md:w-auto shrink-0 mt-1 md:mt-0">
+          {showForm ? (
+            <div className="flex items-center gap-2 bg-gradient-to-r from-primary/5 to-accent/5 border border-primary/10 rounded-xl p-1.5 w-full md:w-auto justify-between md:justify-start">
+              <label className="text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-400 whitespace-nowrap flex items-center gap-1">
+                <i className="fas fa-calendar-alt text-primary text-xs"></i> <span>Entry Date:</span>
+              </label>
+              <input
+                type="date"
+                name="business_date"
+                value={formData.business_date}
+                onChange={handleInputChange}
+                readOnly={!!editingRecord}
+                min={!editingRecord && latestDate ? (() => {
+                  const nextDate = new Date(latestDate);
+                  nextDate.setDate(nextDate.getDate() + 1);
+                  return nextDate.toISOString().split('T')[0];
+                })() : undefined}
+                max={!editingRecord && latestDate ? (() => {
+                  const nextDate = new Date(latestDate);
+                  nextDate.setDate(nextDate.getDate() + 1);
+                  return nextDate.toISOString().split('T')[0];
+                })() : undefined}
+                required
+                className={`px-2 py-1 text-xs sm:text-sm rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm ${editingRecord ? 'bg-slate-100 dark:bg-slate-800/50 cursor-not-allowed text-slate-500' : 'bg-white dark:bg-slate-800'} focus:outline-none focus:ring-2 focus:ring-primary/15 focus:border-primary transition-all font-semibold text-slate-800 dark:text-slate-100`}
+              />
+            </div>
+          ) : (
+            hasPermission('daily_business', 'create') && (
+              <Button
+                fullWidth
+                className="sm:w-auto"
+                icon="fa-plus"
+                onClick={() => {
+                  // Set default date to next consecutive date when opening form
+                  if (latestDate) {
+                    const nextDate = new Date(latestDate);
+                    nextDate.setDate(nextDate.getDate() + 1);
+                    setFormData(prev => ({
+                      ...prev,
+                      business_date: nextDate.toISOString().split('T')[0]
+                    }));
+                  }
+                  setShowForm(true);
+                }}
+              >
+                New Entry
+              </Button>
+            )
+          )}
+        </div>
+      </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5 mb-3 md:mb-4">
@@ -1082,8 +1139,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         onWheel={handleNumberInputWheel}
                         onKeyDown={handleNumberInputKeyDown}
                         min="0"
-                        step="0.01"
-                        placeholder="0.00"
+                        step="1"
+                        placeholder="0"
                         readOnly={!!editingRecord || openingBalanceMeta.autoApplied}
                         className={`${fieldInputClass} ${(editingRecord || openingBalanceMeta.autoApplied) ? '!bg-slate-100 !text-slate-500 cursor-not-allowed' : ''}`}
                       />
@@ -1114,8 +1171,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         onWheel={handleNumberInputWheel}
                         onKeyDown={handleNumberInputKeyDown}
                         min="0"
-                        step="0.01"
-                        placeholder="0.00"
+                        step="1"
+                        placeholder="0"
                         className={fieldInputClass}
                       />
                     </div>
@@ -1131,8 +1188,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         onWheel={handleNumberInputWheel}
                         onKeyDown={handleNumberInputKeyDown}
                         min="0"
-                        step="0.01"
-                        placeholder="0.00"
+                        step="1"
+                        placeholder="0"
                         className={fieldInputClass}
                       />
                     </div>
@@ -1148,8 +1205,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         onWheel={handleNumberInputWheel}
                         onKeyDown={handleNumberInputKeyDown}
                         min="0"
-                        step="0.01"
-                        placeholder="0.00"
+                        step="1"
+                        placeholder="0"
                         className={fieldInputClass}
                       />
                     </div>
@@ -1165,8 +1222,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                         onWheel={handleNumberInputWheel}
                         onKeyDown={handleNumberInputKeyDown}
                         min="0"
-                        step="0.01"
-                        placeholder="0.00"
+                        step="1"
+                        placeholder="0"
                         className={fieldInputClass}
                       />
                     </div>
@@ -1218,12 +1275,12 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                           <input
                             type="number"
                             min="0"
-                            step="0.01"
+                            step="1"
                             value={expense.amount}
                             onChange={(e) => handleExpenseChange(idx, 'amount', e.target.value)}
                             onWheel={handleNumberInputWheel}
                             onKeyDown={handleNumberInputKeyDown}
-                            placeholder="0.00"
+                            placeholder="0"
                             className={`${fieldInputClass} text-right`}
                           />
                         </div>
@@ -1243,8 +1300,9 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     ))}
                     <button
                       type="button"
+                      disabled={expenses.length >= 20}
                       onClick={addExpenseRow}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary bg-white dark:bg-slate-800 border-2 border-primary/20 rounded-xl hover:bg-primary/5 hover:border-primary/40 transition-all shadow-sm"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-primary bg-white dark:bg-slate-800 border-2 border-primary/20 rounded-xl hover:bg-primary/5 hover:border-primary/40 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <i className="fas fa-plus text-xs"></i> <span>Add Expense</span>
                     </button>
@@ -1281,8 +1339,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     onWheel={handleNumberInputWheel}
                     onKeyDown={handleNumberInputKeyDown}
                     min="0"
-                    step="0.01"
-                    placeholder="0.00"
+                    step="1"
+                    placeholder="0"
                     className={`${fieldInputClass} focus:ring-amber-500/15 focus:border-amber-500`}
                   />
                 </div>

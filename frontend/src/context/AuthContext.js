@@ -17,6 +17,15 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [backendOnline, setBackendOnline] = useState(true);
+  const [enableStockCheckBrandDeletion, setEnableStockCheckBrandDeletion] = useState(() => {
+    const saved = localStorage.getItem('enableStockCheckBrandDeletion');
+    return saved ? JSON.parse(saved) : false;
+  });
+
+  const updateEnableStockCheckBrandDeletion = (val) => {
+    setEnableStockCheckBrandDeletion(val);
+    localStorage.setItem('enableStockCheckBrandDeletion', JSON.stringify(val));
+  };
 
   useEffect(() => {
     // Check backend health first
@@ -155,7 +164,10 @@ export const AuthProvider = ({ children }) => {
     isStaff: user?.currentRole === 'Staff' || user?.isStaff === true,
     currentRole: user?.currentRole || null,
     hasPermission: hasPermission,
-    permissionsByModule: user?.permissionsByModule || {}
+    permissionsByModule: user?.permissionsByModule || {},
+    shopSettings: user?.shop_settings || null,
+    enableStockCheckBrandDeletion,
+    setEnableStockCheckBrandDeletion: updateEnableStockCheckBrandDeletion
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

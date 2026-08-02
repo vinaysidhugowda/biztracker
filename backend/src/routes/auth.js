@@ -38,7 +38,7 @@ router.post('/login',
 
       // Find user by phone (single query)
       const userResult = await pool.query(
-        'SELECT id, name, phone, shop_name, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',
+        'SELECT id, name, phone, shop_name, shop_settings, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',
         [phone]
       );
 
@@ -131,6 +131,7 @@ router.post('/login',
           name: user.name,
           phone: user.phone,
           shop_name: user.shop_name,
+          shop_settings: user.shop_settings || null,
           roles: user.roles,
           currentRole: currentRole,
           permissions: permissionsList,
@@ -343,12 +344,20 @@ router.get('/me', authenticate, async (req, res, next) => {
     const isManager = req.user.isManager || userRoles.some(r => r.toLowerCase() === 'manager');
     const isStaff = req.user.isStaff || userRoles.some(r => r.toLowerCase() === 'staff');
     
+    // Fetch shop_settings fresh from DB
+    const shopSettingsResult = await pool.query(
+      'SELECT shop_settings FROM users WHERE id = $1',
+      [req.user.id]
+    );
+    const shopSettings = shopSettingsResult.rows[0]?.shop_settings || null;
+
     res.json({
       user: {
         id: req.user.id,
         name: req.user.name,
         phone: req.user.phone,
         shop_name: req.user.shop_name,
+        shop_settings: shopSettings,
         roles: req.user.roles,
         currentRole: currentRole,
         permissions: permissionsList,

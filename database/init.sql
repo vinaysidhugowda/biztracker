@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS user_brands (
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     category_id INTEGER REFERENCES stock_categories(id) ON DELETE CASCADE,
     name VARCHAR(255) NOT NULL,
+    is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id, category_id, name)
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS brand_variants (
     invoice_price DECIMAL(15,2) DEFAULT 0,
     mrp_price DECIMAL(15,2) DEFAULT 0,
     selling_price DECIMAL(15,2) DEFAULT 0,
+    is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(brand_id, size, package_type)
@@ -157,6 +159,21 @@ CREATE TABLE IF NOT EXISTS statement_items (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Permit Invoice Details Table
+CREATE TABLE IF NOT EXISTS permit_invoice_details (
+    id SERIAL PRIMARY KEY,
+    statement_id INTEGER REFERENCES liter_statements(id) ON DELETE CASCADE,
+    date DATE NOT NULL,
+    invoice_no VARCHAR(100) NOT NULL,
+    source VARCHAR(255),
+    iml DECIMAL(15,3) DEFAULT 0,
+    beer DECIMAL(15,3) DEFAULT 0,
+    wine DECIMAL(15,3) DEFAULT 0,
+    lab DECIMAL(15,3) DEFAULT 0,
+    total DECIMAL(15,3) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Activity Logs Table
 CREATE TABLE IF NOT EXISTS activity_logs (
     id SERIAL PRIMARY KEY,
@@ -181,6 +198,7 @@ CREATE INDEX IF NOT EXISTS idx_activity_logs_user_date ON activity_logs(user_id,
 -- runs each statement in this file via its own separate pool.query() call
 -- rather than one wrapping transaction.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_statement_items_statement_id ON statement_items(statement_id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_permit_invoice_details_statement_id ON permit_invoice_details(statement_id);
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_stock_entries_brand_id ON stock_entries(brand_id);
 
 -- Insert Default Roles
@@ -200,10 +218,12 @@ INSERT INTO permissions (name, description, module) VALUES
     ('create', 'Create stock entries', 'stock_check'),
     ('edit', 'Edit stock entries', 'stock_check'),
     ('delete', 'Delete stock entries', 'stock_check'),
+    ('import', 'Import brands', 'stock_check'),
     ('view', 'View statements', 'liter_statement'),
     ('create', 'Create statements', 'liter_statement'),
     ('edit', 'Edit statements', 'liter_statement'),
     ('delete', 'Delete statements', 'liter_statement'),
+    ('permit_invoice_details', 'Permit Invoice Details', 'liter_statement'),
     ('view', 'View users', 'user_management'),
     ('create', 'Create users', 'user_management'),
     ('edit', 'Edit users', 'user_management'),
@@ -282,7 +302,7 @@ CREATE TABLE IF NOT EXISTS user_stock_brand_preferences (
 CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_user ON user_stock_brand_preferences(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_stock_prefs_cat ON user_stock_brand_preferences(user_id, category_id);
 
--- Insert Default Stock Categories (Only 10 categories)
+-- Insert Default Stock Categories (Only 11 categories)
 INSERT INTO stock_categories (name, description) VALUES
     ('BRANDY', 'Brandy brands'),
     ('WHISKY', 'Whisky brands'),
@@ -293,6 +313,11 @@ INSERT INTO stock_categories (name, description) VALUES
     ('RTD', 'Ready to drink beverages'),
     ('TEQUILA', 'Tequila brands'),
     ('WINE', 'Wine brands'),
-    ('BEER', 'Beer brands')
+    ('BEER', 'Beer brands'),
+    ('NON-ALCOHOL', 'Non-alcoholic beverages')
 ON CONFLICT (name) DO NOTHING;
+
+-- Alter tables to add is_active column if they do not exist
+ALTER TABLE user_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+ALTER TABLE brand_variants ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
 

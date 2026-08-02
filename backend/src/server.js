@@ -281,6 +281,22 @@ async function startServer() {
       
       console.log('✅ Database connection established');
 
+      // Ensure the 'import' permission for 'stock_check' module exists in the permissions table
+      await pool.query(`
+        INSERT INTO permissions (name, description, module)
+        VALUES ('import', 'Import brands', 'stock_check')
+        ON CONFLICT (module, name) DO NOTHING
+      `);
+      
+      // Grant this permission to Admin and Manager roles by default
+      await pool.query(`
+        INSERT INTO role_permissions (role_id, permission_id)
+        SELECT r.id, p.id
+        FROM roles r, permissions p
+        WHERE (r.name = 'Admin' OR r.name = 'Manager') AND p.name = 'import' AND p.module = 'stock_check'
+        ON CONFLICT DO NOTHING
+      `);
+
       // Test Redis connection (non-blocking - app can run without Redis)
       try {
         if (redisClient.isOpen) {

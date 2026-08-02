@@ -10,21 +10,44 @@ import PageHeader from '../common/PageHeader';
 import EmptyState from '../common/EmptyState';
 import { LoadingState } from '../common/Spinner';
 import { Table, THead, Th, Tr, Td } from '../common/Table';
-// Import html2pdf dynamically to avoid SSR issues
-let html2pdf;
-if (typeof window !== 'undefined') {
-  html2pdf = require('html2pdf.js');
-}
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChange }) => {
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, shopSettings } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const [view, setView] = useState('list'); // 'list' or 'register'
   const [statements, setStatements] = useState([]);
   const [loading, setLoading] = useState(false);
   const [currentStatementId, setCurrentStatementId] = useState(null);
-  
+
+  // ── Shop settings: active categories & order ─────────────────────────
+  // ALL_CATEGORIES is the full ordered default used when no shop_settings exist
+  const ALL_CAT_KEYS = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB', 'Wine', 'Beer'];
+  const ALL_CAT_LABELS = { Brandy: 'Brandy', Whisky: 'Whisky', Rum: 'Rum', GinVodka: 'Gin/Vodka', LAB: 'LAB', Wine: 'Wine', Beer: 'Beer' };
+
+  // Determine which data categories to display, in exact order
+  let orderedKeysToDisplay;
+  if (shopSettings && shopSettings.categoryOrder && shopSettings.categories) {
+    orderedKeysToDisplay = shopSettings.categoryOrder.filter(k => shopSettings.categories.includes(k));
+  } else {
+    // Default: all categories, with Total at the end
+    orderedKeysToDisplay = [...ALL_CAT_KEYS, 'Total'];
+  }
+
+  // Categories that feed into the Total column
+  let totalCategories = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB'];
+  if (shopSettings && shopSettings.categoryOrder && shopSettings.categories) {
+    const totalIndex = orderedKeysToDisplay.indexOf('Total');
+    if (totalIndex !== -1) {
+      // Sum only categories that come before 'Total'
+      totalCategories = orderedKeysToDisplay.slice(0, totalIndex);
+    } else {
+      totalCategories = orderedKeysToDisplay;
+    }
+  }
+
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
@@ -37,20 +60,17 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     shop_name: '',
     month: '',
     code: '',
-    categories: {
-      Brandy: { opening: '', purchase: '', sales: '' },
-      Whisky: { opening: '', purchase: '', sales: '' },
-      Rum: { opening: '', purchase: '', sales: '' },
-      GinVodka: { opening: '', purchase: '', sales: '' },
-      LAB: { opening: '', purchase: '', sales: '' },
-      Wine: { opening: '', purchase: '', sales: '' },
-      Beer: { opening: '', purchase: '', sales: '' }
-    }
+    categories: Object.fromEntries(
+      ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', sales: '' }])
+    )
   });
 
-  const mainBrands = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB', 'Wine'];
+  // Permit Invoice Details state
+  const [invoices, setInvoices] = useState([]);
+
+  const mainBrands = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB'];
   const beerBrand = 'Beer';
-  const categoryLabels = { Brandy: 'Brandy', Whisky: 'Whisky', Rum: 'Rum', GinVodka: 'Gin/Vodka', LAB: 'LAB', Wine: 'Wine', Beer: 'Beer' };
+  const categoryLabels = ALL_CAT_LABELS;
   const sheetRef = useRef(null);
   const [openingBalanceAutoFilled, setOpeningBalanceAutoFilled] = useState(false);
   // Tracks which Opening/Purchase/Sales fields have been switched from the
@@ -103,6 +123,8 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         min="0"
         value={formData.categories[category]?.[rowFieldMap[row]] || ''}
         onChange={(e) => handleInputChange(category, rowFieldMap[row], e.target.value)}
+        onWheel={(e) => e.target.blur()}
+        onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
         placeholder="0"
         readOnly={isOpenAutoReadonly}
         title={isOpenAutoReadonly ? 'Auto-filled from previous month (read-only)' : ''}
@@ -261,7 +283,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     try {
       setLoading(true);
       const response = await api.get(`/liter-statements/${id}`);
-      const { statement, items } = response.data;
+      const { statement, items, invoices } = response.data;
       
       // Parse month and year
       const monthYear = `${statement.year}-${String(statement.month).padStart(2, '0')}`;
@@ -298,6 +320,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       });
 
       setCurrentStatementId(statement.id);
+      setInvoices(invoices || []);
       setView('register');
 
       // Reveal inputs (instead of Calc/Direct) for every field that has a value
@@ -326,16 +349,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       shop_name: user?.shop_name || '',
       month: '',
       code: '',
-      categories: {
-        Brandy: { opening: '', purchase: '', sales: '' },
-        Whisky: { opening: '', purchase: '', sales: '' },
-        Rum: { opening: '', purchase: '', sales: '' },
-        GinVodka: { opening: '', purchase: '', sales: '' },
-        LAB: { opening: '', purchase: '', sales: '' },
-        Wine: { opening: '', purchase: '', sales: '' },
-        Beer: { opening: '', purchase: '', sales: '' }
-      }
+      categories: Object.fromEntries(
+        ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', sales: '' }])
+      )
     });
+    setInvoices([]);
     setCurrentStatementId(null);
     setOpeningBalanceAutoFilled(false);
     setRevealedInputs({});
@@ -364,7 +382,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   const getTotal = (field) => {
     let total = 0;
-    mainBrands.forEach(brand => {
+    totalCategories.forEach(brand => {
       total += getValue(brand, field);
     });
     return total;
@@ -393,23 +411,16 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         return;
       }
 
+      const showInvoiceDetails = hasPermission('liter_statement', 'permit_invoice_details');
       const [year, month] = formData.month.split('-');
       
-      // Prepare items array
-      const items = [
-        ...mainBrands.map(cat => ({
-          category: cat,
-          opening: getValue(cat, 'opening'),
-          purchase: getValue(cat, 'purchase'),
-          sales: getValue(cat, 'sales')
-        })),
-        {
-          category: beerBrand,
-          opening: getValue(beerBrand, 'opening'),
-          purchase: getValue(beerBrand, 'purchase'),
-          sales: getValue(beerBrand, 'sales')
-        }
-      ];
+      // Prepare items array — always save all 7 categories to DB regardless of visibility
+      const items = ALL_CAT_KEYS.map(cat => ({
+        category: cat,
+        opening: getValue(cat, 'opening'),
+        purchase: getValue(cat, 'purchase'),
+        sales: getValue(cat, 'sales')
+      }));
 
       const payload = {
         month: parseInt(month),
@@ -419,6 +430,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         code: formData.code,
         items
       };
+
+      // Include invoices in payload if authorized
+      if (showInvoiceDetails) {
+        payload.invoices = invoices;
+      }
 
       setLoading(true);
       
@@ -461,62 +477,159 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   const downloadPDF = async (statementId = null) => {
     try {
-      // If statementId is provided, load that statement first
       if (statementId) {
         await loadStatement(statementId);
-        // Wait a bit for state to update
         await new Promise(resolve => setTimeout(resolve, 500));
       }
 
-      const element = sheetRef.current;
-      if (!element) {
-        toast.error('Report element not found');
-        return;
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const marginX = 14;
+
+      // Colors from the theme
+      const BRAND = { primary: [67, 97, 238], ink: [15, 43, 87], muted: [100, 116, 139], border: [226, 232, 240], panel: [248, 250, 252] };
+
+      // Title & Month
+      let y = 15;
+      doc.setFontSize(14);
+      doc.setTextColor(...BRAND.ink);
+      doc.setFont(undefined, 'bold');
+      doc.text('MONTHLY LITER STATEMENT', pageWidth / 2, y, { align: 'center' });
+      
+      y += 6;
+      let displayMonth = formData.month || '-';
+      if (formData.month) {
+        try {
+          const [year, monthNum] = formData.month.split('-');
+          const date = new Date(year, parseInt(monthNum) - 1);
+          displayMonth = `${date.toLocaleString('default', { month: 'long' })} - ${year}`;
+        } catch (e) {
+          // ignore
+        }
+      }
+      doc.setFontSize(10);
+      doc.setFont(undefined, 'normal');
+      doc.text(`MONTH: ${displayMonth}`, pageWidth / 2, y, { align: 'center' });
+
+      // Shop Details
+      y += 10;
+      doc.setFontSize(10);
+      doc.text(`Range: ${formData.range || '-'}`, marginX, y);
+      doc.text(`Shop Code: ${formData.code || '-'}`, pageWidth - marginX, y, { align: 'right' });
+      y += 6;
+      doc.text(`Shop Name: ${formData.shop_name || '-'}`, marginX, y);
+      
+      y += 8;
+
+      // Table columns mapping
+      const tableColumns = ['Category', ...orderedKeysToDisplay.map(k => k === 'Total' ? 'TOTAL' : (ALL_CAT_LABELS[k] || k))];
+      
+      // Table rows
+      const tableRows = [
+        ['OPENING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('opening').toFixed(3) : getValue(k, 'opening').toFixed(3))],
+        ['PURCHASE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('purchase').toFixed(3) : getValue(k, 'purchase').toFixed(3))],
+        ['TOTAL STOCK', ...orderedKeysToDisplay.map(k => k === 'Total' ? (getTotal('opening') + getTotal('purchase')).toFixed(3) : getTotalStock(k).toFixed(3))],
+        ['SALES', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('sales').toFixed(3) : getValue(k, 'sales').toFixed(3))],
+        ['CLOSING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? (getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3) : getClosingBalance(k).toFixed(3))]
+      ];
+
+      autoTable(doc, {
+        startY: y,
+        head: [tableColumns],
+        body: tableRows,
+        styles: { fontSize: 9, cellPadding: 3, halign: 'center', valign: 'middle' },
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } },
+        headStyles: { fillColor: BRAND.primary, textColor: 255, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: BRAND.panel },
+        margin: { left: marginX, right: marginX },
+        theme: 'grid',
+        didParseCell: function(data) {
+           // Highlight total column
+           if (data.column.index === tableColumns.length - 1) {
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.textColor = BRAND.primary;
+           }
+           // Highlight Total Stock row
+           if (data.row.index === 2) {
+              data.cell.styles.fillColor = [230, 240, 255]; // Light blue
+           }
+        }
+      });
+
+      y = doc.lastAutoTable.finalY + 6;
+
+      // Add Permit Invoices if they exist
+      if (hasPermission('liter_statement', 'permit_invoice_details') && invoices && invoices.length > 0) {
+        doc.setFontSize(12);
+        doc.setFont(undefined, 'bold');
+        doc.setTextColor(...BRAND.ink);
+        doc.text('Permit Invoice Details', marginX, y);
+        y += 5;
+
+        const invoiceColumns = ['S.No', 'Date', 'Invoice No', 'IML', 'BEER', 'Wine', 'LAB', 'Total'];
+        const invoiceRows = invoices.map((inv, idx) => {
+          let displayDate = inv.date || '-';
+          if (inv.date) {
+            try {
+              const [year, month, day] = inv.date.split('T')[0].split('-');
+              if (year && month && day) {
+                displayDate = `${day}-${month}-${year}`;
+              }
+            } catch(e) {}
+          }
+          return [
+            idx + 1,
+            displayDate,
+            inv.invoice_no || '-',
+            parseFloat(inv.iml || 0).toFixed(3),
+            parseFloat(inv.beer || 0).toFixed(3),
+            parseFloat(inv.wine || 0).toFixed(3),
+            parseFloat(inv.lab || 0).toFixed(3),
+            parseFloat(inv.total || 0).toFixed(3)
+          ];
+        });
+
+        // Add summary footer for invoices
+        const totals = getInvoiceTotals();
+        invoiceRows.push([
+          { content: 'Summary Total:', colSpan: 3, styles: { halign: 'right', fontStyle: 'bold' } },
+          totals.iml.toFixed(3),
+          totals.beer.toFixed(3),
+          totals.wine.toFixed(3),
+          totals.lab.toFixed(3),
+          totals.total.toFixed(3)
+        ]);
+
+        autoTable(doc, {
+          startY: y,
+          head: [invoiceColumns],
+          body: invoiceRows,
+          styles: { fontSize: 8, cellPadding: 2, halign: 'center' },
+          columnStyles: { 
+            0: { halign: 'center' },
+            1: { halign: 'left' },
+            2: { halign: 'left' },
+            3: { halign: 'right' },
+            4: { halign: 'right' },
+            5: { halign: 'right' },
+            6: { halign: 'right' },
+            7: { halign: 'right', fontStyle: 'bold', textColor: BRAND.primary }
+          },
+          headStyles: { fillColor: [100, 116, 139], textColor: 255 },
+          margin: { left: marginX, right: marginX },
+          theme: 'grid'
+        });
       }
 
-      // Clone the element
-      const printElement = element.cloneNode(true);
-      
-      // Replace all inputs with their values
-      const inputs = printElement.querySelectorAll('input');
-      inputs.forEach(input => {
-        const value = input.value || input.placeholder || '';
-        const textNode = document.createTextNode(value);
-        input.parentNode.replaceChild(textNode, input);
-      });
-
-      // Hide all buttons
-      const buttons = printElement.querySelectorAll('button, .calc-btn, .direct-btn');
-      buttons.forEach(btn => btn.style.display = 'none');
-
-      // Show all input values - replace entire cell content
-      const allDataInputs = printElement.querySelectorAll('.data-input');
-      allDataInputs.forEach(input => {
-        const value = parseFloat(input.value) || 0;
-        const cell = input.closest('td');
-        if (cell) {
-          cell.innerHTML = value.toFixed(3);
-          cell.style.textAlign = 'center';
-          cell.style.verticalAlign = 'middle';
-          cell.style.fontWeight = '600';
-          cell.style.padding = '10px 8px';
-        }
-      });
-      
-      // Also handle cells that have controls but no visible input
-      const controlDivs = printElement.querySelectorAll('[id^="controls-"]');
-      controlDivs.forEach(controlDiv => {
-        const cell = controlDiv.closest('td');
-        const input = cell?.querySelector('.data-input');
-        if (cell && input) {
-          const value = parseFloat(input.value) || 0;
-          cell.innerHTML = value.toFixed(3);
-          cell.style.textAlign = 'center';
-          cell.style.verticalAlign = 'middle';
-          cell.style.fontWeight = '600';
-          cell.style.padding = '10px 8px';
-        }
-      });
+      // Add footer to all pages
+      const pageCount = doc.internal.getNumberOfPages();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+        doc.setFontSize(7.5);
+        doc.setTextColor(...BRAND.muted);
+        doc.text(`Page ${i} of ${pageCount}  ·  BizTracker`, pageWidth / 2, pageHeight - 8, { align: 'center' });
+      }
 
       // Format month for filename
       const monthInput = formData.month;
@@ -531,23 +644,70 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         }
       }
 
-      const opt = {
-        margin: 0.5,
-        filename: `${filename}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, letterRendering: true, useCORS: true },
-        jsPDF: { unit: 'in', format: 'a4', orientation: 'landscape' }
-      };
-
-      if (html2pdf) {
-        await html2pdf().set(opt).from(printElement).save();
-      } else {
-        toast.error('PDF generation is not available');
-      }
+      doc.save(`${filename}.pdf`);
     } catch (error) {
       console.error('Error generating PDF:', error);
       toast.error('Failed to generate PDF');
     }
+  };
+
+  // Permit Invoice Details helper and CRUD functions
+  const MAX_INVOICE_ROWS = 20;
+
+  const handleAddInvoiceRow = () => {
+    if (invoices.length >= MAX_INVOICE_ROWS) {
+      toast.warning(`Maximum ${MAX_INVOICE_ROWS} invoice rows allowed.`);
+      return;
+    }
+    const newRow = {
+      id: `temp_${Date.now()}`,
+      date: '',
+      invoice_no: '',
+      iml: '',
+      beer: '',
+      wine: '',
+      lab: '',
+      total: 0
+    };
+    setInvoices(prev => [...prev, newRow]);
+  };
+
+  const handleDeleteInvoiceRow = async (id) => {
+    const confirmed = await confirm({
+      title: 'Delete invoice record?',
+      message: 'This row will be removed upon saving the report.',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
+    setInvoices(prev => prev.filter(inv => inv.id !== id));
+  };
+
+  const handleInvoiceFieldChange = (id, field, value) => {
+    setInvoices(prev => prev.map(inv => {
+      if (inv.id !== id) return inv;
+      const updated = { ...inv, [field]: value };
+      if (['iml', 'beer', 'wine', 'lab'].includes(field)) {
+        const iml = parseFloat(field === 'iml' ? value : updated.iml) || 0;
+        const beer = parseFloat(field === 'beer' ? value : updated.beer) || 0;
+        const wine = parseFloat(field === 'wine' ? value : updated.wine) || 0;
+        const lab = parseFloat(field === 'lab' ? value : updated.lab) || 0;
+        updated.total = iml + beer + wine + lab;
+      }
+      return updated;
+    }));
+  };
+
+  const getInvoiceTotals = () => {
+    const totals = { iml: 0, beer: 0, wine: 0, lab: 0, total: 0 };
+    invoices.forEach(inv => {
+      totals.iml += parseFloat(inv.iml) || 0;
+      totals.beer += parseFloat(inv.beer) || 0;
+      totals.wine += parseFloat(inv.wine) || 0;
+      totals.lab += parseFloat(inv.lab) || 0;
+      totals.total += parseFloat(inv.total) || 0;
+    });
+    return totals;
   };
 
   const openCalculationModal = (row, brand, targetId) => {
@@ -587,7 +747,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   const applyCalculation = () => {
     const total = calculationRows.reduce((sum, row) => sum + (parseFloat(row.liter) || 0), 0);
-    const category = modalData.brand === 'Beer' ? 'Beer' : (mainBrands.find(b => b === modalData.brand) || 'Brandy');
+    const category = modalData.brand;
     const field = rowFieldMap[modalData.row] || 'sales';
     handleInputChange(category, field, total.toFixed(3));
     revealInput(modalData.row, category, modalData.target);
@@ -789,39 +949,51 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     <div className="p-2 sm:p-4 md:p-8 min-h-dvh-screen bg-gradient-to-tr from-indigo-50/70 via-blue-50/50 to-purple-50/60">
       <div className="max-w-7xl mx-auto">
         {/* Control Panel */}
-        <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 mb-4 sm:mb-6 shadow-xl shadow-primary/20 relative overflow-hidden">
+        <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 text-white rounded-xl sm:rounded-3xl p-3 sm:p-6 mb-4 sm:mb-6 shadow-xl shadow-primary/20 relative overflow-hidden sticky top-2 sm:top-4 z-40 backdrop-blur-md bg-opacity-95">
           <div className="absolute top-0 right-0 w-64 h-64 bg-white dark:bg-slate-800/10 rounded-full blur-3xl -mr-32 -mt-32 pointer-events-none"></div>
-          <div className="flex flex-col gap-4 relative z-10">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
-              <h1 className="text-lg sm:text-xl md:text-2xl font-bold flex items-center gap-3">
-                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <i className="fas fa-chart-bar"></i>
-                </span>
+          
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-10">
+            {/* Title */}
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                <i className="fas fa-chart-bar text-sm sm:text-base"></i>
+              </span>
+              <h1 className="text-base sm:text-xl md:text-2xl font-bold leading-tight">
                 Liter Statement
               </h1>
-              {hasPermission('liter_statement', 'view') && (
-                <button
-                  onClick={() => downloadPDF()}
-                  className="w-full sm:w-auto bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md hover:-translate-y-0.5 text-sm sm:text-base"
-                >
-                  <i className="fas fa-file-pdf"></i> Download PDF
-                </button>
-              )}
             </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2">
+            
+            {/* Action Buttons */}
+            <div className="flex flex-row items-center justify-between md:justify-end gap-1.5 sm:gap-2 w-full md:w-auto">
               <button
                 onClick={() => {
                   setView('list');
                   resetForm();
                 }}
-                className="w-full sm:w-auto bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-2.5 rounded-xl transition-all duration-300 flex items-center justify-center gap-2 font-semibold shadow-sm hover:shadow-md hover:-translate-y-0.5 text-sm sm:text-base"
+                className="flex-1 md:flex-none bg-white/15 hover:bg-white/25 border border-white/20 px-2 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5 font-semibold shadow-sm hover:shadow-md text-xs sm:text-sm whitespace-nowrap"
               >
-                <i className="fas fa-arrow-left"></i> Back to List
+                <i className="fas fa-arrow-left"></i> <span>Back</span>
               </button>
+              
+              {hasPermission('liter_statement', 'view') && currentStatementId && (
+                <button
+                  onClick={() => downloadPDF()}
+                  className="flex-1 md:flex-none bg-white/15 hover:bg-white/25 border border-white/20 px-2 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5 font-semibold shadow-sm hover:shadow-md text-xs sm:text-sm whitespace-nowrap"
+                >
+                  <i className="fas fa-file-pdf"></i> <span>PDF</span>
+                </button>
+              )}
+              
               {(currentStatementId ? hasPermission('liter_statement', 'edit') : hasPermission('liter_statement', 'create')) && (
-                <Button variant="success" fullWidth className="sm:w-auto" loading={loading} icon="fa-save" onClick={saveStatement}>
-                  Save Record
-                </Button>
+                <button
+                  onClick={saveStatement}
+                  disabled={loading}
+                  className="flex-[2] md:flex-none bg-emerald-500 hover:bg-emerald-600 text-white border border-emerald-400/50 px-2 sm:px-4 py-2 sm:py-2.5 rounded-lg sm:rounded-xl transition-all duration-300 flex items-center justify-center gap-1.5 font-bold shadow-sm hover:shadow-md text-xs sm:text-sm whitespace-nowrap disabled:opacity-70 disabled:cursor-not-allowed"
+                >
+                  {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-save"></i>}
+                  <span className="sm:hidden">Save</span>
+                  <span className="hidden sm:inline">Save Record</span>
+                </button>
               )}
             </div>
           </div>
@@ -835,12 +1007,13 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-0 font-semibold">
                 <span className="flex items-center sm:w-40 shrink-0">
                   <i className="fas fa-map-marker-alt mr-1"></i>
-                  RANGE / ಶ್ರೇಣಿ:
+                  Range / ವಲಯ:
                 </span>
                 <input
                   type="text"
                   value={formData.range}
                   onChange={(e) => setFormData({ ...formData, range: e.target.value })}
+                  maxLength={50}
                   className="header-input ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter range"
                 />
@@ -848,12 +1021,13 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-1 sm:gap-0 font-semibold">
                 <span className="flex items-center sm:w-40 shrink-0">
                   <i className="fas fa-store mr-1"></i>
-                  SHOP NAME / ಅಂಗಡಿ:
+                  SHOP NAME / ಸನ್ನದು:
                 </span>
                 <input
                   type="text"
                   value={formData.shop_name}
                   onChange={(e) => setFormData({ ...formData, shop_name: e.target.value })}
+                  maxLength={50}
                   className="header-input ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter shop name"
                 />
@@ -886,6 +1060,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   type="text"
                   value={formData.code}
                   onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                  maxLength={50}
                   className="header-input text-right ml-0 sm:ml-1 w-full sm:w-auto flex-1 sm:flex-none"
                   placeholder="Enter shop code"
                 />
@@ -904,49 +1079,58 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                 <thead>
                   <tr className="bg-gradient-to-r from-slate-50 to-primary/5 text-slate-700">
                     <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10 min-w-[120px] sm:min-w-[150px]">Category</th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
-                      <i className="fas fa-wine-bottle mr-1"></i>BRANDY <span className="text-xs text-gray-500 dark:text-slate-400 block">ಬ್ರಾಂಡಿ</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
-                      <i className="fas fa-glass-whiskey mr-1"></i>WHISKY <span className="text-xs text-gray-500 dark:text-slate-400 block">ವಿಸ್ಕಿ</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
-                      <i className="fas fa-cocktail mr-1"></i>RUM <span className="text-xs text-gray-500 dark:text-slate-400 block">ರಾಮ್</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[90px] sm:min-w-[110px]">
-                      <i className="fas fa-wine-glass-alt mr-1"></i>GIN/VODKA <span className="text-xs text-gray-500 dark:text-slate-400 block">ಜಿನ್/ವೋಡ್</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[70px] sm:min-w-[90px]">
-                      <i className="fas fa-flask mr-1"></i>LAB <span className="text-xs text-gray-500 dark:text-slate-400 block">ಲ್ಯಾಬ್</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
-                      <i className="fas fa-wine-glass mr-1"></i>WINE <span className="text-xs text-gray-500 dark:text-slate-400 block">ವೈನ್</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-gradient-to-br from-primary to-primary-dark text-white font-bold min-w-[90px] sm:min-w-[110px]">
-                      <i className="fas fa-calculator mr-1"></i> TOTAL <span className="text-xs opacity-75 block">ಒಟ್ಟು (ಎಲ್ಲಾ)</span>
-                    </th>
-                    <th className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-gradient-to-br from-teal-500 to-teal-700 text-white font-bold min-w-[80px] sm:min-w-[100px]">
-                      <i className="fas fa-beer mr-1"></i> BEER <span className="text-xs opacity-75 block">ಬಿಯರ್</span>
-                    </th>
+                    {orderedKeysToDisplay.map(key => {
+                      if (key === 'Total') {
+                        return (
+                          <th key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-gradient-to-br from-primary to-primary-dark text-white font-bold min-w-[90px] sm:min-w-[110px]">
+                            <i className="fas fa-calculator mr-1"></i> TOTAL <span className="text-xs opacity-75 block">ಒಟ್ಟು (ಎಲ್ಲಾ)</span>
+                          </th>
+                        );
+                      }
+                      return (
+                        <th key={key} className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center min-w-[80px] sm:min-w-[100px]">
+                          {key === 'Beer' && <><i className="fas fa-beer mr-1"></i></>}
+                          {key === 'Wine' && <><i className="fas fa-wine-glass mr-1"></i></>}
+                          {key === 'Brandy' && <><i className="fas fa-wine-bottle mr-1"></i></>}
+                          {key === 'Whisky' && <><i className="fas fa-glass-whiskey mr-1"></i></>}
+                          {key === 'Rum' && <><i className="fas fa-cocktail mr-1"></i></>}
+                          {key === 'GinVodka' && <><i className="fas fa-wine-glass-alt mr-1"></i></>}
+                          {key === 'LAB' && <><i className="fas fa-flask mr-1"></i></>}
+                          {ALL_CAT_LABELS[key] || key}
+                          <span className="text-xs text-gray-500 dark:text-slate-400 block">
+                            {key === 'Brandy' && 'ಬ್ರಾಂದಿ'}
+                            {key === 'Whisky' && 'ವಿಸ್ಕಿ'}
+                            {key === 'Rum' && 'ರಮ್'}
+                            {key === 'GinVodka' && 'ಜಿನ್/ವೋಡ್ಕ'}
+                            {key === 'LAB' && 'ಲ್ಯಾಬ್'}
+                            {key === 'Wine' && 'ವೈನ್'}
+                            {key === 'Beer' && 'ಬಿಯರ್'}
+                          </span>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
               <tbody>
                 {/* Opening Balance Row */}
                 <tr className="bg-yellow-50 dark:bg-amber-500/10">
                   <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10">
-                    <span className="text-xs sm:text-sm">OPENING BALANCE</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಪ್ರಾರಂಭ ಶೇಷ</span>
+                    <span className="text-xs sm:text-sm">OPENING BALANCE</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಪ್ರಾರಂಭ ಶಿಲ್ಕು</span>
                   </th>
-                  {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
-                      {renderEntryCell('Open', brand)}
-                    </td>
-                  ))}
-                  <td className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
-                    {getTotal('opening').toFixed(3)}
-                  </td>
-                  <td className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2 bg-teal-50 dark:bg-teal-500/10">
-                    {renderEntryCell('Open', 'Beer')}
-                  </td>
+                  {orderedKeysToDisplay.map(key => {
+                    if (key === 'Total') {
+                      return (
+                        <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
+                          {getTotal('opening').toFixed(3)}
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
+                        {renderEntryCell('Open', key)}
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 {/* Purchase Row */}
@@ -954,17 +1138,20 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10">
                     <span className="text-xs sm:text-sm">PURCHASE</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಖರೀದಿ</span>
                   </th>
-                  {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
-                      {renderEntryCell('Purchase', brand)}
-                    </td>
-                  ))}
-                  <td className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
-                    {getTotal('purchase').toFixed(3)}
-                  </td>
-                  <td className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2 bg-teal-50 dark:bg-teal-500/10">
-                    {renderEntryCell('Purchase', 'Beer')}
-                  </td>
+                  {orderedKeysToDisplay.map(key => {
+                    if (key === 'Total') {
+                      return (
+                        <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
+                          {getTotal('purchase').toFixed(3)}
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
+                        {renderEntryCell('Purchase', key)}
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 {/* Total Stock Row */}
@@ -972,17 +1159,20 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10">
                     <span className="text-xs sm:text-sm">TOTAL STOCK</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಒಟ್ಟು ಲಭ್ಯತೆ</span>
                   </th>
-                  {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-gray-100 dark:bg-slate-700 font-bold text-xs sm:text-sm">
-                      {getTotalStock(brand).toFixed(3)}
-                    </td>
-                  ))}
-                  <td className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
-                    {(getTotal('opening') + getTotal('purchase')).toFixed(3)}
-                  </td>
-                  <td className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-teal-50 dark:bg-teal-500/10 font-bold text-teal-700 text-xs sm:text-sm">
-                    {getBeerTotalStock().toFixed(3)}
-                  </td>
+                  {orderedKeysToDisplay.map(key => {
+                    if (key === 'Total') {
+                      return (
+                        <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
+                          {(getTotal('opening') + getTotal('purchase')).toFixed(3)}
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-gray-100 dark:bg-slate-700 font-bold text-xs sm:text-sm">
+                        {getTotalStock(key).toFixed(3)}
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 {/* Sales Row */}
@@ -990,47 +1180,43 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10">
                     <span className="text-xs sm:text-sm">SALES</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಮಾರಾಟ</span>
                   </th>
-                  {mainBrands.map(brand => (
-                    <td key={brand} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
-                      {renderEntryCell('Sales', brand)}
-                    </td>
-                  ))}
-                  <td className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
-                    {getTotal('sales').toFixed(3)}
-                  </td>
-                  <td className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2 bg-teal-50 dark:bg-teal-500/10">
-                    {renderEntryCell('Sales', 'Beer')}
-                  </td>
+                  {orderedKeysToDisplay.map(key => {
+                    if (key === 'Total') {
+                      return (
+                        <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
+                          {getTotal('sales').toFixed(3)}
+                        </td>
+                      );
+                    }
+                    return (
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
+                        {renderEntryCell('Sales', key)}
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 {/* Closing Balance Row */}
                 <tr className="bg-teal-50 dark:bg-teal-500/10">
                   <th className="row-label border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-left font-bold bg-gray-100 dark:bg-slate-700 sticky left-0 z-10">
-                    <span className="text-xs sm:text-sm">CLOSING BALANCE</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಅಂತಿಮ ಶೇಷ</span>
+                    <span className="text-xs sm:text-sm">CLOSING BALANCE</span> <span className="text-xs text-gray-500 dark:text-slate-400 block font-normal">ಅಂತಿಮ ಶಿಲ್ಕು</span>
                   </th>
-                  {mainBrands.map(brand => {
-                    const closing = getClosingBalance(brand);
+                  {orderedKeysToDisplay.map(key => {
+                    if (key === 'Total') {
+                      const closingTotal = getTotal('opening') + getTotal('purchase') - getTotal('sales');
+                      return (
+                        <td key="Total" className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm ${closingTotal < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
+                          {closingTotal.toFixed(3)}
+                        </td>
+                      );
+                    }
+                    const closing = getClosingBalance(key);
                     return (
-                      <td
-                        key={brand}
-                        className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center font-bold text-xs sm:text-sm ${
-                          closing < 0 ? 'bg-red-100 text-red-600 dark:text-red-400' : 'bg-gray-100 dark:bg-slate-700'
-                        }`}
-                      >
+                      <td key={key} className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center font-bold text-xs sm:text-sm ${closing < 0 ? 'bg-red-100 text-red-600 dark:text-red-400' : 'bg-gray-100 dark:bg-slate-700'}`}>
                         {closing.toFixed(3)}
                       </td>
                     );
                   })}
-                  <td className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm ${
-                    (getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600 dark:text-red-400' : ''
-                  }`}>
-                    {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
-                  </td>
-                  <td className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-teal-50 dark:bg-teal-500/10 font-bold text-teal-700 text-xs sm:text-sm ${
-                    getBeerClosing() < 0 ? 'bg-red-100 text-red-600 dark:text-red-400' : ''
-                  }`}>
-                    {getBeerClosing().toFixed(3)}
-                  </td>
                 </tr>
               </tbody>
             </table>
@@ -1038,16 +1224,28 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
           </div>
 
           {/* Mobile Card View - one card per category, phone/small-tablet only */}
-          <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 sm:mb-6">
-            {[...mainBrands, 'Beer'].map(category => {
-              const isBeerCat = category === beerBrand;
-              const totalStock = isBeerCat ? getBeerTotalStock() : getTotalStock(category);
-              const closing = isBeerCat ? getBeerClosing() : getClosingBalance(category);
+          {(() => {
+            const renderCategoryCard = (category) => {
+              const isBeerCat = category === 'Beer';
+              const isWineCat = category === 'Wine';
+              const totalStock = getTotalStock(category);
+              const closing = getClosingBalance(category);
+              
+              let cardStyle = 'border-slate-200 bg-white dark:bg-slate-800';
+              let iconClass = 'fa-wine-bottle text-primary';
+              if (isBeerCat) {
+                cardStyle = 'border-teal-200 bg-teal-50/40 dark:bg-teal-500/10';
+                iconClass = 'fa-beer text-teal-600';
+              } else if (isWineCat) {
+                cardStyle = 'border-purple-200 bg-purple-50/40 dark:bg-purple-500/10';
+                iconClass = 'fa-wine-glass text-purple-600';
+              }
+
               return (
-                <div key={category} className={`rounded-xl border p-4 space-y-3 ${isBeerCat ? 'border-teal-200 bg-teal-50/40 dark:bg-teal-500/10' : 'border-slate-200 bg-white dark:bg-slate-800'}`}>
+                <div key={category} className={`rounded-xl border p-4 space-y-3 ${cardStyle}`}>
                   <h3 className="font-bold text-sm text-slate-700 uppercase tracking-wide flex items-center gap-2">
-                    <i className={`fas ${isBeerCat ? 'fa-beer text-teal-600' : 'fa-wine-bottle text-primary'}`} aria-hidden="true"></i>
-                    {categoryLabels[category]}
+                    <i className={`fas ${iconClass}`} aria-hidden="true"></i>
+                    {ALL_CAT_LABELS[category] || category}
                   </h3>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">Opening Balance</label>
@@ -1071,51 +1269,212 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   </div>
                 </div>
               );
-            })}
+            };
 
-            {/* Grand Total across all main-brand categories, mirrors the desktop table's TOTAL column */}
-            <div className="rounded-xl border border-primary/30 bg-gradient-to-br from-primary/10 to-accent/10 p-4 space-y-2 sm:col-span-2">
-              <h3 className="font-bold text-sm text-primary-dark uppercase tracking-wide flex items-center gap-2">
-                <i className="fas fa-calculator" aria-hidden="true"></i> Total (All Categories)
-              </h3>
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70">
-                  <span className="text-xs font-semibold text-slate-500">Opening</span>
-                  <span className="font-bold text-slate-800">{getTotal('opening').toFixed(3)}</span>
-                </div>
-                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70">
-                  <span className="text-xs font-semibold text-slate-500">Purchase</span>
-                  <span className="font-bold text-slate-800">{getTotal('purchase').toFixed(3)}</span>
-                </div>
-                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70">
-                  <span className="text-xs font-semibold text-slate-500">Sales</span>
-                  <span className="font-bold text-slate-800">{getTotal('sales').toFixed(3)}</span>
-                </div>
-                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70">
-                  <span className="text-xs font-semibold text-slate-500">Closing</span>
-                  <span className={`font-bold ${(getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-800'}`}>
-                    {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
-                  </span>
-                </div>
+            return (
+              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 sm:mb-6">
+                {orderedKeysToDisplay.map(key => {
+                  if (key === 'Total') {
+                    return (
+                      <div key="Total" className="rounded-xl border border-primary/30 bg-gradient-to-br from-primary/10 to-accent/10 p-4 space-y-2 sm:col-span-2">
+                        <h3 className="font-bold text-sm text-primary-dark uppercase tracking-wide flex items-center gap-2">
+                          <i className="fas fa-calculator" aria-hidden="true"></i> Total
+                        </h3>
+                        <div className="grid grid-cols-2 gap-2 text-sm">
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
+                            <span className="text-xs font-semibold text-slate-500">Opening</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{getTotal('opening').toFixed(3)}</span>
+                          </div>
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
+                            <span className="text-xs font-semibold text-slate-500">Purchase</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{getTotal('purchase').toFixed(3)}</span>
+                          </div>
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
+                            <span className="text-xs font-semibold text-slate-500">Sales</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{getTotal('sales').toFixed(3)}</span>
+                          </div>
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
+                            <span className="text-xs font-semibold text-slate-500">Closing</span>
+                            <span className={`font-bold ${(getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                              {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return renderCategoryCard(key);
+                })}
+              </div>
+            );
+          })()}
+
+          {/* Permit Invoice Details Section */}
+          {hasPermission('liter_statement', 'permit_invoice_details') && (
+            <div className="mt-8 pt-6 border-t border-gray-200 dark:border-slate-700">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+                <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-slate-100 flex items-center gap-2">
+                  <i className="fas fa-file-invoice text-primary dark:text-accent"></i>
+                  Permit Invoice Details
+                  {invoices.length > 0 && (
+                    <span className="text-xs font-normal text-gray-400 dark:text-slate-500">({invoices.length}/{MAX_INVOICE_ROWS})</span>
+                  )}
+                </h2>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  icon="fa-plus"
+                  onClick={handleAddInvoiceRow}
+                  disabled={invoices.length >= MAX_INVOICE_ROWS}
+                >
+                  Add Row
+                </Button>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-slate-700 shadow-sm max-h-[400px]">
+                <table className="w-full border-collapse text-xs sm:text-sm text-left">
+                  <thead className="bg-gray-50 dark:bg-slate-700 sticky top-0 z-10 border-b border-gray-200 dark:border-slate-600">
+                    <tr className="text-gray-700 dark:text-slate-200 font-bold">
+                      <th className="p-3 text-center w-12">S.No</th>
+                      <th className="p-3 min-w-[120px]">Date</th>
+                      <th className="p-3 min-w-[120px]">Invoice No</th>
+                      <th className="p-3 text-right w-24">IML</th>
+                      <th className="p-3 text-right w-24">BEER</th>
+                      <th className="p-3 text-right w-24">Wine</th>
+                      <th className="p-3 text-right w-24">LAB</th>
+                      <th className="p-3 text-right w-28 bg-primary/5 text-primary dark:text-accent">Total</th>
+                      <th className="p-3 text-center w-16 pdf-hide">Del</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-slate-700/60 bg-white dark:bg-slate-800">
+                    {invoices.length === 0 ? (
+                      <tr>
+                        <td colSpan="9" className="p-8 text-center text-gray-400 dark:text-slate-500 font-medium">
+                          No invoice records added. Click "Add Row" to enter records.
+                        </td>
+                      </tr>
+                    ) : (
+                      invoices.map((inv, idx) => (
+                        <tr key={inv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-700/20 transition-colors">
+                          <td className="p-3 text-center font-medium text-gray-500 dark:text-slate-400">{idx + 1}</td>
+                          <td className="p-2">
+                            <input
+                              type="date"
+                              value={inv.date || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'date', e.target.value)}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={inv.invoice_no || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'invoice_no', e.target.value)}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs font-semibold"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              value={inv.iml || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'iml', e.target.value)}
+                              onInput={(e) => { if (e.target.value.length > 7) e.target.value = e.target.value.slice(0, 7); }}
+                              onWheel={(e) => e.target.blur()}
+                              onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs text-right font-medium"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              value={inv.beer || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'beer', e.target.value)}
+                              onInput={(e) => { if (e.target.value.length > 7) e.target.value = e.target.value.slice(0, 7); }}
+                              onWheel={(e) => e.target.blur()}
+                              onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs text-right font-medium"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              value={inv.wine || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'wine', e.target.value)}
+                              onInput={(e) => { if (e.target.value.length > 7) e.target.value = e.target.value.slice(0, 7); }}
+                              onWheel={(e) => e.target.blur()}
+                              onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs text-right font-medium"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0"
+                              value={inv.lab || ''}
+                              onChange={(e) => handleInvoiceFieldChange(inv.id, 'lab', e.target.value)}
+                              onInput={(e) => { if (e.target.value.length > 7) e.target.value = e.target.value.slice(0, 7); }}
+                              onWheel={(e) => e.target.blur()}
+                              onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+                              className="w-full p-1.5 border rounded border-gray-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white focus:ring-1 focus:ring-primary text-xs text-right font-medium"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="p-3 text-right font-bold text-primary dark:text-accent bg-primary/5">
+                            {parseFloat(inv.total || 0).toFixed(3)}
+                          </td>
+                          <td className="p-2 text-center pdf-hide">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInvoiceRow(inv.id)}
+                              className="p-1.5 bg-red-500 hover:bg-red-600 text-white rounded transition-colors btn-hover-scale"
+                              title="Delete Row"
+                            >
+                              <i className="fas fa-trash-alt text-xs"></i>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {invoices.length > 0 && (
+                    <tfoot className="bg-slate-50 dark:bg-slate-700/80 border-t-2 border-gray-200 dark:border-slate-600 font-bold">
+                      <tr>
+                        <td colSpan="3" className="p-3 text-right text-gray-700 dark:text-slate-200">Summary Total:</td>
+                        <td className="p-3 text-right text-gray-800 dark:text-slate-100">
+                          {getInvoiceTotals().iml.toFixed(3)}
+                        </td>
+                        <td className="p-3 text-right text-gray-800 dark:text-slate-100">
+                          {getInvoiceTotals().beer.toFixed(3)}
+                        </td>
+                        <td className="p-3 text-right text-gray-800 dark:text-slate-100">
+                          {getInvoiceTotals().wine.toFixed(3)}
+                        </td>
+                        <td className="p-3 text-right text-gray-800 dark:text-slate-100">
+                          {getInvoiceTotals().lab.toFixed(3)}
+                        </td>
+                        <td className="p-3 text-right text-primary dark:text-accent bg-primary/10">
+                          {getInvoiceTotals().total.toFixed(3)}
+                        </td>
+                        <td className="p-3 pdf-hide"></td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Footer */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-0 pt-4 border-t border-gray-200 dark:border-slate-700 text-xs sm:text-sm text-gray-500 dark:text-slate-400">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-0">
-              <span className="flex items-center">
-                <i className="fas fa-user-edit mr-1"></i>
-                Prepared by:
-              </span>
-              <span className="border-b border-gray-400 dark:border-slate-500 font-semibold text-gray-800 dark:text-slate-100 px-2 sm:px-4 ml-0 sm:ml-2 w-full sm:w-auto text-center sm:text-left">____________________</span>
-            </div>
-            <div className="flex items-center text-gray-400 dark:text-slate-500 text-xs sm:text-sm">
-              <i className="fas fa-copyright mr-1"></i>
-              <span className="hidden sm:inline">Enhanced Stock Register Pro • Workafella Infantry Road, Bengaluru</span>
-              <span className="sm:hidden">Stock Register Pro</span>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -1157,6 +1516,8 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                             min="0"
                             value={row.bottles}
                             onChange={(e) => updateCalculationRow(index, 'bottles', e.target.value)}
+                            onWheel={(e) => e.target.blur()}
+                            onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
                             placeholder="0"
                           />
                         </td>
@@ -1167,6 +1528,8 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                             min="0"
                             value={row.ml}
                             onChange={(e) => updateCalculationRow(index, 'ml', e.target.value)}
+                            onWheel={(e) => e.target.blur()}
+                            onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
                             placeholder="750"
                           />
                         </td>

@@ -2,13 +2,17 @@ const express = require('express');
 const { body, validationResult, query } = require('express-validator');
 const { pool } = require('../database/connection');
 const { authenticate, requirePermission, logActivity, isAdmin, enforceStaffRestrictions, enforceDataIsolation } = require('../middleware/auth');
+const { hasPermission } = require('../utils/permissions');
 
 const router = express.Router();
 
-const categories = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB', 'Wine', 'Beer'];
+const ALL_CATEGORIES = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB', 'Wine', 'Beer'];
+const DEFAULT_TOTAL_CATEGORIES = ['Brandy', 'Whisky', 'Rum', 'GinVodka', 'LAB']; // legacy: exclude Beer & Wine
 
-// Calculate statement totals (excluding Beer)
-function calculateStatementTotals(items) {
+// Calculate statement totals.
+// If categoryOrder is provided (from shop_settings), only sum categories that come before 'Total'
+// Otherwise fall back to the legacy defaults.
+function calculateStatementTotals(items, enabledCategories, categoryOrder) {
   const totals = {
     opening: 0,
     purchase: 0,
@@ -16,9 +20,24 @@ function calculateStatementTotals(items) {
     closing: 0
   };
 
+  // Determine which categories contribute to the Total column
+  let totalCategories;
+  if (categoryOrder && Array.isArray(categoryOrder) && categoryOrder.length > 0 && enabledCategories && enabledCategories.length > 0) {
+    const activeOrder = categoryOrder.filter(c => enabledCategories.includes(c) || c === 'Total');
+    const totalIndex = activeOrder.indexOf('Total');
+    if (totalIndex !== -1) {
+      totalCategories = new Set(activeOrder.slice(0, totalIndex));
+    } else {
+      totalCategories = new Set(activeOrder);
+    }
+  } else if (enabledCategories && Array.isArray(enabledCategories) && enabledCategories.length > 0) {
+    totalCategories = new Set(enabledCategories.filter(c => c !== 'Total'));
+  } else {
+    totalCategories = new Set(DEFAULT_TOTAL_CATEGORIES);
+  }
+
   items.forEach(item => {
-    // Exclude Beer from main totals
-    if (item.category !== 'Beer') {
+    if (totalCategories.has(item.category)) {
       totals.opening += parseFloat(item.opening) || 0;
       totals.purchase += parseFloat(item.purchase) || 0;
       totals.sales += parseFloat(item.sales) || 0;
@@ -101,14 +120,35 @@ router.get('/',
         itemsByStatement[item.statement_id].push(item);
       });
       
+      // Fetch shop_settings for the current user to use dynamic Total calculation
+      let userShopSettings = null;
+      if (!isAdmin(req.user)) {
+        const ssResult = await pool.query(
+          'SELECT shop_settings FROM users WHERE id = $1',
+          [req.user.id]
+        );
+        userShopSettings = ssResult.rows[0]?.shop_settings || null;
+      }
+      const enabledCategories = userShopSettings?.categories || null;
+      const categoryOrder = userShopSettings?.categoryOrder || null;
+
       // Calculate totals for each statement
       const statementsWithTotals = result.rows.map(statement => {
         const items = itemsByStatement[statement.id] || [];
-        const totals = calculateStatementTotals(items);
+        const totals = calculateStatementTotals(items, enabledCategories, categoryOrder);
         
-        // Calculate beer total separately
-        const beerItem = items.find(item => item.category === 'Beer');
-        const beerTotal = beerItem ? (parseFloat(beerItem.opening) + parseFloat(beerItem.purchase)) : 0;
+        // Beer total: use Beer from enabled categories if applicable, else fall back to Beer item
+        let beerTotal = 0;
+        if (enabledCategories) {
+          // Only show beer in summary if it's an enabled (non-Total) category
+          if (enabledCategories.includes('Beer')) {
+            const beerItem = items.find(item => item.category === 'Beer');
+            beerTotal = beerItem ? (parseFloat(beerItem.opening) + parseFloat(beerItem.purchase)) : 0;
+          }
+        } else {
+          const beerItem = items.find(item => item.category === 'Beer');
+          beerTotal = beerItem ? (parseFloat(beerItem.opening) + parseFloat(beerItem.purchase)) : 0;
+        }
         
         return {
           ...statement,
@@ -226,9 +266,22 @@ router.get('/:id', authenticate, requirePermission('liter_statement', 'view'), l
       [req.params.id]
     );
 
+    // Get permit invoice details if user has permission
+    const hasInvoicePermission = userIsAdmin || await hasPermission(req.user.id, req.user.currentRole, 'liter_statement', 'permit_invoice_details');
+    let invoices = [];
+    
+    if (hasInvoicePermission) {
+      const invoicesResult = await pool.query(
+        'SELECT * FROM permit_invoice_details WHERE statement_id = $1 ORDER BY date, id',
+        [req.params.id]
+      );
+      invoices = invoicesResult.rows;
+    }
+
     res.json({
       statement,
-      items: itemsResult.rows
+      items: itemsResult.rows,
+      invoices
     });
   } catch (error) {
     next(error);
@@ -255,7 +308,17 @@ router.post('/',
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { month, year, range, shop_name, code, items } = req.body;
+      const { month, year, range, shop_name, code, items, invoices } = req.body;
+
+      // Check permit_invoice_details permission if invoices are provided
+      const userIsAdmin = isAdmin(req.user);
+      const hasInvoicePermission = userIsAdmin || await hasPermission(req.user.id, req.user.currentRole, 'liter_statement', 'permit_invoice_details');
+
+      if (invoices !== undefined && Array.isArray(invoices) && invoices.length > 0) {
+        if (!hasInvoicePermission) {
+          return res.status(403).json({ error: 'You do not have permission to add Permit Invoice Details' });
+        }
+      }
 
       // Check if statement already exists
       const existing = await pool.query(
@@ -319,6 +382,40 @@ router.post('/',
           );
         }
 
+        // Bulk insert invoices if provided and authorized
+        if (hasInvoicePermission && Array.isArray(invoices) && invoices.length > 0) {
+          const valuesSql = invoices
+            .map((_, i) => {
+              const base = i * 7;
+              return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8})`;
+            })
+            .join(', ');
+          
+          const params = [statement.id];
+          invoices.forEach(inv => {
+            const iml = parseFloat(inv.iml) || 0;
+            const beer = parseFloat(inv.beer) || 0;
+            const wine = parseFloat(inv.wine) || 0;
+            const lab = parseFloat(inv.lab) || 0;
+            const total = iml + beer + wine + lab;
+            params.push(
+              inv.date,
+              inv.invoice_no,
+              iml,
+              beer,
+              wine,
+              lab,
+              total
+            );
+          });
+
+          await client.query(
+            `INSERT INTO permit_invoice_details (statement_id, date, invoice_no, iml, beer, wine, lab, total)
+             VALUES ${valuesSql}`,
+            params
+          );
+        }
+
         await client.query('COMMIT');
 
         // Get created items
@@ -327,9 +424,20 @@ router.post('/',
           [statement.id]
         );
 
+        // Get created invoices if authorized
+        let createdInvoices = [];
+        if (hasInvoicePermission) {
+          const invoicesResult = await client.query(
+            'SELECT * FROM permit_invoice_details WHERE statement_id = $1 ORDER BY date, id',
+            [statement.id]
+          );
+          createdInvoices = invoicesResult.rows;
+        }
+
         res.status(201).json({
           statement,
           items: itemsResult.rows,
+          invoices: createdInvoices,
           message: 'Liter statement created successfully'
         });
       } catch (error) {
@@ -364,7 +472,7 @@ router.put('/:id',
       }
 
       const { id } = req.params;
-      const { range, shop_name, code, items } = req.body;
+      const { range, shop_name, code, items, invoices } = req.body;
 
       // Check if statement exists
       const existing = await pool.query('SELECT * FROM liter_statements WHERE id = $1', [id]);
@@ -376,6 +484,13 @@ router.put('/:id',
 
       // Check permission
       const userIsAdmin = isAdmin(req.user);
+      const hasInvoicePermission = userIsAdmin || await hasPermission(req.user.id, req.user.currentRole, 'liter_statement', 'permit_invoice_details');
+
+      if (invoices !== undefined) {
+        if (!hasInvoicePermission) {
+          return res.status(403).json({ error: 'You do not have permission to modify Permit Invoice Details' });
+        }
+      }
       
       if (!userIsAdmin && statement.user_id !== req.user.id) {
         return res.status(403).json({ error: 'Access denied' });
@@ -440,6 +555,46 @@ router.put('/:id',
           );
         }
 
+        // Update invoices if provided and authorized
+        if (invoices !== undefined && hasInvoicePermission) {
+          // Delete existing invoices
+          await client.query('DELETE FROM permit_invoice_details WHERE statement_id = $1', [id]);
+
+          // Insert new ones if any
+          if (Array.isArray(invoices) && invoices.length > 0) {
+            const valuesSql = invoices
+              .map((_, i) => {
+                const base = i * 7;
+                return `($1, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8})`;
+              })
+              .join(', ');
+            
+            const params = [id];
+            invoices.forEach(inv => {
+              const iml = parseFloat(inv.iml) || 0;
+              const beer = parseFloat(inv.beer) || 0;
+              const wine = parseFloat(inv.wine) || 0;
+              const lab = parseFloat(inv.lab) || 0;
+              const total = iml + beer + wine + lab;
+              params.push(
+                inv.date,
+                inv.invoice_no,
+                iml,
+                beer,
+                wine,
+                lab,
+                total
+              );
+            });
+
+            await client.query(
+              `INSERT INTO permit_invoice_details (statement_id, date, invoice_no, iml, beer, wine, lab, total)
+               VALUES ${valuesSql}`,
+              params
+            );
+          }
+        }
+
         await client.query('COMMIT');
 
         // Get updated statement and items
@@ -449,9 +604,20 @@ router.put('/:id',
           [id]
         );
 
+        // Get updated invoices if authorized
+        let updatedInvoices = [];
+        if (hasInvoicePermission) {
+          const invoicesResult = await client.query(
+            'SELECT * FROM permit_invoice_details WHERE statement_id = $1 ORDER BY date, id',
+            [id]
+          );
+          updatedInvoices = invoicesResult.rows;
+        }
+
         res.json({
           statement: statementResult.rows[0],
           items: itemsResult.rows,
+          invoices: updatedInvoices,
           message: 'Liter statement updated successfully'
         });
       } catch (error) {
