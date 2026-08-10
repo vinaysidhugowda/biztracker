@@ -101,17 +101,28 @@ const prepareStockPayload = (stockData = {}) => {
   };
 };
 
+const { safeGet, safeSetEx } = require('../database/redis');
+
 // Get all categories
-router.get('/categories', authenticate, requirePermission('stock_check', 'view'), logActivity, async (req, res, next) => {
-  try {
-    const result = await pool.query(
-      'SELECT id, name, description FROM stock_categories ORDER BY name'
-    );
-    res.json({ categories: result.rows });
-  } catch (error) {
-    next(error);
+router.get('/categories',
+  authenticate,
+  requirePermission('stock_check', 'view'),
+  logActivity,
+  async (req, res, next) => {
+    try {
+      const cacheKey = 'stock_categories_list';
+      const cached = await safeGet(cacheKey);
+      if (cached) {
+        return res.json({ categories: JSON.parse(cached) });
+      }
+      const result = await pool.query('SELECT * FROM stock_categories ORDER BY name');
+      await safeSetEx(cacheKey, 3600, JSON.stringify(result.rows)); // Cache for 1 hour
+      res.json({ categories: result.rows });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // Get brands by category (with all fields)
 router.get('/categories/:categoryId/brands', authenticate, requirePermission('stock_check', 'view'), logActivity, async (req, res, next) => {
@@ -1280,23 +1291,37 @@ router.get('/check-records',
   logActivity,
   async (req, res, next) => {
     try {
+      const { startDate, endDate, limit } = req.query;
       const userIsAdmin = isAdmin(req.user);
       
       let query = `SELECT id, user_id, check_date, stock_data, total_categories, total_bottles, status, created_at
-                   FROM stock_check_records`;
+                   FROM stock_check_records
+                   WHERE 1=1`;
       const params = [];
+      let paramCount = 1;
       
       // Apply data isolation for Manager and Staff
       if (req.dataIsolation && req.dataIsolation.enforced) {
-        query += ` WHERE user_id = $1`;
+        query += ` AND user_id = $${paramCount++}`;
         params.push(req.dataIsolation.userId);
       } else if (!userIsAdmin) {
         // Non-admin users can only see their own records
-        query += ` WHERE user_id = $1`;
+        query += ` AND user_id = $${paramCount++}`;
         params.push(req.user.id);
       }
+
+      if (startDate) {
+        query += ` AND check_date >= $${paramCount++}`;
+        params.push(startDate);
+      }
+
+      if (endDate) {
+        query += ` AND check_date <= $${paramCount++}`;
+        params.push(endDate);
+      }
       
-      query += ` ORDER BY check_date DESC, created_at DESC LIMIT 2000`;
+      const queryLimit = limit ? Math.min(parseInt(limit) || 2000, 2000) : 2000;
+      query += ` ORDER BY check_date DESC, created_at DESC LIMIT ${queryLimit}`;
       
       const result = await pool.query(query, params);
       res.json({ records: result.rows });
@@ -1339,6 +1364,109 @@ router.get('/check-records/:id',
     }
   }
 );
+
+// ---------------- Draft Management Routes ----------------
+
+// Get active draft for the current user and check date
+router.get('/drafts',
+  authenticate,
+  requirePermission('stock_check', 'view'),
+  logActivity,
+  async (req, res, next) => {
+    try {
+      const { date } = req.query;
+      let query = 'SELECT * FROM stock_check_drafts WHERE user_id = $1 AND status = $2';
+      const params = [req.user.id, 'Draft'];
+      
+      if (date) {
+        query += ' AND check_date = $3';
+        params.push(date);
+      }
+      query += ' LIMIT 1';
+
+      const result = await pool.query(query, params);
+      if (result.rows.length === 0) {
+        return res.json({ draft: null });
+      }
+      res.json({ draft: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Upsert stock check draft
+router.post('/drafts',
+  authenticate,
+  requirePermission('stock_check', 'create'),
+  logActivity,
+  [
+    body('check_date').isISO8601().withMessage('Stock check date is required'),
+    body('stock_data').isObject().withMessage('Stock data is required'),
+  ],
+  async (req, res, next) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+      }
+
+      const { check_date, stock_data } = req.body;
+      const { normalizedData } = prepareStockPayload(stock_data);
+
+      const result = await pool.query(
+        `INSERT INTO stock_check_drafts (user_id, check_date, stock_data, status, version)
+         VALUES ($1, $2, $3, 'Draft', 1)
+         ON CONFLICT (user_id, check_date) WHERE status = 'Draft'
+         DO UPDATE SET 
+            stock_data = EXCLUDED.stock_data,
+            version = stock_check_drafts.version + 1,
+            updated_at = CURRENT_TIMESTAMP
+         RETURNING *`,
+        [req.user.id, check_date, JSON.stringify(normalizedData)]
+      );
+
+      res.status(200).json({ draft: result.rows[0], message: 'Draft saved successfully' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// Delete stock check draft
+router.delete('/drafts/:id',
+  authenticate,
+  requirePermission('stock_check', 'delete'),
+  logActivity,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+
+      const existingResult = await pool.query(
+        'SELECT user_id FROM stock_check_drafts WHERE id = $1',
+        [id]
+      );
+
+      if (existingResult.rows.length === 0) {
+        return res.status(404).json({ error: 'Draft not found' });
+      }
+
+      // Check permission - Staff can only delete own draft, Manager/Admin can delete any
+      const record = existingResult.rows[0];
+      const isStaff = req.user.role === 'staff' || (req.user.roles && req.user.roles.includes('Staff'));
+      if (isStaff && record.user_id !== req.user.id) {
+         return res.status(403).json({ error: 'Access denied' });
+      }
+
+      await pool.query('DELETE FROM stock_check_drafts WHERE id = $1', [id]);
+      res.json({ message: 'Draft deleted successfully' });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ---------------- Final Record Routes ----------------
 
 // Create stock check record
 router.post('/check-records',
@@ -1384,7 +1512,7 @@ router.post('/check-records',
 
       const { normalizedData, totalCategories, totalBottles } = prepareStockPayload(stock_data);
 
-      if (totalCategories === 0) {
+      if (status !== 'Draft' && totalCategories === 0) {
         return res.status(400).json({ error: 'Please add at least one brand before saving the stock check' });
       }
 
@@ -1400,6 +1528,12 @@ router.post('/check-records',
           totalBottles,
           status
         ]
+      );
+
+      // Automatically convert/delete the active draft for this date and user
+      await pool.query(
+        `DELETE FROM stock_check_drafts WHERE user_id = $1 AND check_date = $2 AND status = 'Draft'`,
+        [req.user.id, check_date]
       );
 
       res.status(201).json({ record: result.rows[0], message: 'Stock check record created successfully' });
@@ -1435,7 +1569,7 @@ router.put('/check-records/:id',
 
       if (stock_data !== undefined) {
         normalizedPayload = prepareStockPayload(stock_data);
-        if (normalizedPayload.totalCategories === 0) {
+        if (status !== 'Draft' && normalizedPayload.totalCategories === 0) {
           return res.status(400).json({ error: 'Please retain at least one brand when updating the stock check' });
         }
       }

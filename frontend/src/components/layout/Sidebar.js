@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChangePasswordModal from '../modals/ChangePasswordModal';
 import SettingsModal from '../modals/SettingsModal';
+import LogoutModal from '../modals/LogoutModal';
 import Button from '../common/Button';
 
 const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => {
@@ -11,6 +12,7 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
 
   const menuItems = [
     { id: 'dashboard', icon: 'fas fa-chart-line', label: 'Dashboard', page: 'dashboard' },
@@ -132,7 +134,10 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
                 variant="danger"
                 fullWidth
                 icon="fa-sign-out-alt"
-                onClick={handleLogout}
+                onClick={() => {
+                  setLogoutOpen(true);
+                  setUserMenuOpen(false);
+                }}
               >
                 Logout
               </Button>
@@ -148,6 +153,11 @@ const Sidebar = ({ activePage, setActivePage, sidebarOpen, setSidebarOpen }) => 
       <SettingsModal
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+      />
+      <LogoutModal
+        isOpen={logoutOpen}
+        onClose={() => setLogoutOpen(false)}
+        onConfirm={handleLogout}
       />
     </>
   );

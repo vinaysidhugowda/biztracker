@@ -61,7 +61,7 @@ router.get('/',
   ],
   async (req, res, next) => {
     try {
-      const { month, year, userId } = req.query;
+      const { month, year, userId, limit } = req.query;
       let query = 'SELECT * FROM liter_statements WHERE 1=1';
       const params = [];
       let paramCount = 1;
@@ -96,7 +96,8 @@ router.get('/',
         params.push(year);
       }
 
-      query += ' ORDER BY year DESC, month DESC LIMIT 2000';
+      const queryLimit = limit ? Math.min(parseInt(limit) || 2000, 2000) : 2000;
+      query += ` ORDER BY year DESC, month DESC, created_at DESC LIMIT ${queryLimit}`;
 
       const result = await pool.query(query, params);
       
@@ -354,10 +355,11 @@ router.post('/',
         const processedItems = items.map(item => {
           const opening = parseFloat(item.opening) || 0;
           const purchase = parseFloat(item.purchase) || 0;
-          const sales = parseFloat(item.sales) || 0;
-          const closing = opening + purchase - sales;
+          const closing = parseFloat(item.closing) || 0;
+          const sales = opening + purchase - closing;
           return {
             ...item,
+            sales: sales,
             closing: closing
           };
         });
@@ -543,8 +545,8 @@ router.put('/:id',
           items.forEach(item => {
             const opening = parseFloat(item.opening) || 0;
             const purchase = parseFloat(item.purchase) || 0;
-            const sales = parseFloat(item.sales) || 0;
-            const closing = opening + purchase - sales;
+            const closing = parseFloat(item.closing) || 0;
+            const sales = opening + purchase - closing;
             params.push(item.category, opening, purchase, sales, closing);
           });
 

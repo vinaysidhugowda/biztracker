@@ -745,9 +745,9 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
           textColor: [60, 60, 150],
           rows: [
             ['Net Profit', formatAmountForPdf(netProfit)],
-            ['Closing Balance (Opening + Cash - Expenses)', formatAmountForPdf(data.closing_balance)],
+            ['Closing Balance (Cash Available in Store)', formatAmountForPdf(data.closing_balance)],
             ...(data.cash_received !== undefined && data.cash_received !== null && data.cash_received !== '' && parseFloat(data.cash_received || 0) > 0 ? [
-              ['Cash Handover (Cash given to owner)', formatAmountForPdf(data.cash_received)],
+              ['Cash Handover', formatAmountForPdf(data.cash_received)],
               ['Opening Balance for Next Day (Closing - Cash Handover)', formatAmountForPdf((parseFloat(data.closing_balance || 0) - parseFloat(data.cash_received || 0)))]
             ] : [])
           ]
@@ -838,7 +838,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
         'Expenses', 
         'Net Profit', 
         'Closing Bal', 
-        'Cash Handover (Cash given to owner)', 
+        'Cash Handover', 
         'Next Day Open'
       ];
 
@@ -933,7 +933,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
       toast.error('No records to export');
       return;
     }
-    generatePDF(filteredRecords, 'All_Business_Records.pdf');
+    const sortedForExport = [...filteredRecords].sort((a, b) => new Date(a.business_date) - new Date(b.business_date));
+    generatePDF(sortedForExport, 'All_Business_Records.pdf');
   };
 
   const totals = calculateTotals();
@@ -1320,7 +1321,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 </div>
                 <div className="bg-gradient-to-br from-purple-500 to-indigo-600 rounded-2xl p-4 shadow-lg shadow-purple-500/20">
                   <div className="flex justify-between items-center gap-3">
-                    <span className="text-xs sm:text-sm font-semibold text-white/90">Closing Balance</span>
+                    <span className="text-xs sm:text-sm font-semibold text-white/90">Closing Balance <span className="opacity-80 font-normal text-[10px] sm:text-xs ml-1">(Cash Available in Store)</span></span>
                     <span className="text-lg sm:text-xl font-bold text-white">{formatRupee(totals.closing)}</span>
                   </div>
                   <span className="text-[11px] text-white/70 block text-right mt-0.5">Opening balance + Cash sales - Total Expenses</span>
@@ -1329,7 +1330,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 {/* Cash Received Input */}
                 <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4">
                   <label className="block text-xs sm:text-sm font-semibold text-slate-600 mb-1.5 flex items-center gap-1.5">
-                    <i className="fas fa-hand-holding-usd text-amber-500 text-xs"></i> <span>Cash Handover (Cash given to owner)</span>
+                    <i className="fas fa-hand-holding-usd text-amber-500 text-xs"></i> <span>Cash Handover</span>
                   </label>
                   <input
                     type="number"
@@ -1479,8 +1480,8 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                     <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Business Income</th>
                     <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Expenses</th>
                     <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Net Profit</th>
-                    <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Closing Balance</th>
-                    <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Cash Handover (Cash given to owner)</th>
+                    <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Closing Balance<br/><span className="font-normal text-[10px] sm:text-xs">(Cash Available in Store)</span></th>
+                    <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Cash Handover</th>
                     <th className="px-2 sm:px-4 py-2 sm:py-3 text-left text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400">Action</th>
                   </tr>
                 </thead>
@@ -1761,7 +1762,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 </div>
                 <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-xl p-5 border-2 border-purple-200">
                   <label className="block text-sm font-semibold text-gray-500 dark:text-slate-400 mb-2 flex items-center gap-2">
-                    <i className="fas fa-wallet"></i> Closing Balance
+                    <i className="fas fa-wallet"></i> Closing Balance <span className="font-normal text-[10px] sm:text-xs ml-1">(Cash Available in Store)</span>
                   </label>
                   <div className="text-2xl font-bold text-purple-700">
                     {formatRupee(viewingRecord.closing_balance || '0')}
@@ -1775,7 +1776,7 @@ const DailyBusinessPage = ({ navigationParams, onNavigationComplete }) => {
                 <>
                   <div className="bg-gradient-to-r from-amber-50 to-yellow-50 rounded-xl p-4 border-2 border-amber-200 dark:border-amber-500/30">
                     <label className="block text-sm font-semibold text-gray-500 dark:text-slate-400 mb-2 flex items-center gap-2">
-                      <i className="fas fa-hand-holding-usd"></i> Cash Handover (Cash given to owner)
+                      <i className="fas fa-hand-holding-usd"></i> Cash Handover
                     </label>
                     <div className="text-2xl font-bold text-amber-700 dark:text-amber-400">
                       {formatRupee(viewingRecord.cash_received || '0')}

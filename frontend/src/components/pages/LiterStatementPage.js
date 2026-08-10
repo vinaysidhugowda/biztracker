@@ -61,7 +61,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     month: '',
     code: '',
     categories: Object.fromEntries(
-      ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', sales: '' }])
+      ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', closing: '' }])
     )
   });
 
@@ -73,62 +73,42 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const categoryLabels = ALL_CAT_LABELS;
   const sheetRef = useRef(null);
   const [openingBalanceAutoFilled, setOpeningBalanceAutoFilled] = useState(false);
-  // Tracks which Opening/Purchase/Sales fields have been switched from the
-  // Calc/Direct button pair to the raw input, keyed by `${row}-${category}`.
-  // Shared by the desktop table and the mobile card view so an entry made in
-  // one stays visible and in sync in the other (e.g. across a rotation).
-  const [revealedInputs, setRevealedInputs] = useState({});
-  const rowFieldMap = { Open: 'opening', Purchase: 'purchase', Sales: 'sales' };
-  const isRevealed = (row, category) => !!revealedInputs[`${row}-${category}`];
-  const revealInput = (row, category, focusId) => {
-    setRevealedInputs(prev => ({ ...prev, [`${row}-${category}`]: true }));
-    if (focusId) {
-      requestAnimationFrame(() => document.getElementById(focusId)?.focus());
-    }
-  };
+  const rowFieldMap = { Open: 'opening', Purchase: 'purchase', Closing: 'closing' };
 
-  // Renders either the Calc/Direct button pair or the revealed number input
-  // for one (row, category) cell. Shared by the desktop table and the mobile
-  // card view - `viewSuffix` keeps their DOM ids distinct (e.g. `-mobile`)
-  // since both renderings can exist in the DOM at once (CSS just hides one).
+  // Renders the input cell with an embedded calculator icon
   const renderEntryCell = (row, category, viewSuffix = '') => {
     const inputId = `input-${row}-${category}${viewSuffix}`;
     const isOpenAutoReadonly = row === 'Open' && openingBalanceAutoFilled && !currentStatementId;
-    if (!isRevealed(row, category)) {
-      return (
-        <div className="flex gap-1 w-full justify-center">
+    
+    return (
+      <div className="relative flex items-center group w-full">
+        <input
+          type="number"
+          id={inputId}
+          className={`data-input text-xs sm:text-sm w-full pr-8 py-1.5 transition-all focus:ring-2 focus:ring-primary/50 focus:border-primary border-gray-200 dark:border-slate-600 rounded-md shadow-inner bg-white dark:bg-slate-700 dark:text-white ${isOpenAutoReadonly ? '!bg-blue-50 dark:!bg-blue-900/20 !cursor-not-allowed text-blue-800 dark:text-blue-300' : ''}`}
+          step="0.001"
+          min="0"
+          value={formData.categories[category]?.[rowFieldMap[row]] || ''}
+          onChange={(e) => handleInputChange(category, rowFieldMap[row], e.target.value)}
+          onWheel={(e) => e.target.blur()}
+          onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
+          placeholder="0"
+          readOnly={isOpenAutoReadonly}
+          title={isOpenAutoReadonly ? 'Auto-filled from previous month (read-only)' : ''}
+        />
+        {!isOpenAutoReadonly && (
           <button
             type="button"
             onClick={() => openCalculationModal(row, category, inputId)}
-            className="calc-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5"
+            className="absolute right-1 text-gray-400 hover:text-primary transition-colors p-1 rounded hover:bg-gray-100 dark:hover:bg-slate-600 flex items-center justify-center opacity-70 group-hover:opacity-100"
+            title={`Calculate ${row} for ${category}`}
+            aria-label={`Calculate ${row} for ${category}`}
+            tabIndex="-1"
           >
-            Calc
+            <i className="fas fa-calculator text-[10px] sm:text-xs" aria-hidden="true"></i>
           </button>
-          <button
-            type="button"
-            onClick={() => revealInput(row, category, inputId)}
-            className="direct-btn text-[10px] sm:text-xs px-2 sm:px-3 py-1.5"
-          >
-            Direct
-          </button>
-        </div>
-      );
-    }
-    return (
-      <input
-        type="number"
-        id={inputId}
-        className={`data-input text-xs sm:text-sm w-full ${isOpenAutoReadonly ? '!bg-blue-50 dark:!bg-blue-500/10 !cursor-not-allowed' : ''}`}
-        step="0.001"
-        min="0"
-        value={formData.categories[category]?.[rowFieldMap[row]] || ''}
-        onChange={(e) => handleInputChange(category, rowFieldMap[row], e.target.value)}
-        onWheel={(e) => e.target.blur()}
-        onKeyDown={(e) => ['ArrowUp', 'ArrowDown'].includes(e.key) && e.preventDefault()}
-        placeholder="0"
-        readOnly={isOpenAutoReadonly}
-        title={isOpenAutoReadonly ? 'Auto-filled from previous month (read-only)' : ''}
-      />
+        )}
+      </div>
     );
   };
 
@@ -179,12 +159,13 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     }
   }, [view, onViewChange]);
 
-  // Auto-fill shop name from user profile when creating new statement
+  // Auto-fill shop name and code from user profile when creating new statement
   useEffect(() => {
-    if (view === 'register' && !currentStatementId && user && user.shop_name && !formData.shop_name) {
+    if (view === 'register' && !currentStatementId && user && (user.shop_name || user.shop_code) && (!formData.shop_name || !formData.code)) {
       setFormData(prev => ({
         ...prev,
-        shop_name: user.shop_name || ''
+        shop_name: user.shop_name || '',
+        code: user.shop_code || ''
       }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,18 +203,6 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
             }));
 
             setOpeningBalanceAutoFilled(true);
-
-            // Reveal the opening-balance input (instead of Calc/Direct) for
-            // every category that got a prefilled value.
-            setRevealedInputs(prev => {
-              const next = { ...prev };
-              Object.keys(closingBalances).forEach(category => {
-                if (closingBalances[category] > 0) {
-                  next[`Open-${category}`] = true;
-                }
-              });
-              return next;
-            });
           } else {
             setOpeningBalanceAutoFilled(false);
           }
@@ -290,13 +259,13 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       
       // Initialize categories
       const categories = {
-        Brandy: { opening: '', purchase: '', sales: '' },
-        Whisky: { opening: '', purchase: '', sales: '' },
-        Rum: { opening: '', purchase: '', sales: '' },
-        GinVodka: { opening: '', purchase: '', sales: '' },
-        LAB: { opening: '', purchase: '', sales: '' },
-        Wine: { opening: '', purchase: '', sales: '' },
-        Beer: { opening: '', purchase: '', sales: '' }
+        Brandy: { opening: '', purchase: '', closing: '' },
+        Whisky: { opening: '', purchase: '', closing: '' },
+        Rum: { opening: '', purchase: '', closing: '' },
+        GinVodka: { opening: '', purchase: '', closing: '' },
+        LAB: { opening: '', purchase: '', closing: '' },
+        Wine: { opening: '', purchase: '', closing: '' },
+        Beer: { opening: '', purchase: '', closing: '' }
       };
 
       // Map items to categories
@@ -306,7 +275,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
           categories[category] = {
             opening: item.opening || '',
             purchase: item.purchase || '',
-            sales: item.sales || ''
+            closing: item.closing || ''
           };
         }
       });
@@ -322,19 +291,6 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       setCurrentStatementId(statement.id);
       setInvoices(invoices || []);
       setView('register');
-
-      // Reveal inputs (instead of Calc/Direct) for every field that has a value
-      const revealMap = {};
-      Object.keys(categories).forEach(category => {
-        ['opening', 'purchase', 'sales'].forEach(field => {
-          const value = categories[category][field];
-          if (value && parseFloat(value) > 0) {
-            const row = field === 'opening' ? 'Open' : field === 'purchase' ? 'Purchase' : 'Sales';
-            revealMap[`${row}-${category}`] = true;
-          }
-        });
-      });
-      setRevealedInputs(revealMap);
     } catch (error) {
       console.error('Error loading statement:', error);
       toast.error('Failed to load statement');
@@ -344,19 +300,30 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   };
 
   const resetForm = () => {
+    let nextMonthYear = '';
+    if (statements && statements.length > 0) {
+      const latestStatement = statements[0];
+      let nextMonth = parseInt(latestStatement.month) + 1;
+      let nextYear = parseInt(latestStatement.year);
+      if (nextMonth > 12) {
+        nextMonth = 1;
+        nextYear++;
+      }
+      nextMonthYear = `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+    }
+
     setFormData({
       range: '',
       shop_name: user?.shop_name || '',
-      month: '',
-      code: '',
+      month: nextMonthYear,
+      code: user?.shop_code || '',
       categories: Object.fromEntries(
-        ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', sales: '' }])
+        ALL_CAT_KEYS.map(k => [k, { opening: '', purchase: '', closing: '' }])
       )
     });
     setInvoices([]);
     setCurrentStatementId(null);
     setOpeningBalanceAutoFilled(false);
-    setRevealedInputs({});
   };
 
   const handleInputChange = (category, field, value) => {
@@ -392,16 +359,16 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
     return getValue(category, 'opening') + getValue(category, 'purchase');
   };
 
-  const getClosingBalance = (category) => {
-    return getTotalStock(category) - getValue(category, 'sales');
+  const getSales = (category) => {
+    return getTotalStock(category) - getValue(category, 'closing');
   };
 
   const getBeerTotalStock = () => {
     return getValue(beerBrand, 'opening') + getValue(beerBrand, 'purchase');
   };
 
-  const getBeerClosing = () => {
-    return getBeerTotalStock() - getValue(beerBrand, 'sales');
+  const getBeerSales = () => {
+    return getBeerTotalStock() - getValue(beerBrand, 'closing');
   };
 
   const saveStatement = async () => {
@@ -419,7 +386,8 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         category: cat,
         opening: getValue(cat, 'opening'),
         purchase: getValue(cat, 'purchase'),
-        sales: getValue(cat, 'sales')
+        closing: getValue(cat, 'closing'),
+        sales: getSales(cat)
       }));
 
       const payload = {
@@ -477,9 +445,52 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
 
   const downloadPDF = async (statementId = null) => {
     try {
+      // Local variables to hold data for PDF generation
+      let pdfFormData = { ...formData };
+      let pdfInvoices = [...invoices];
+      
+      // Calculate helpers for local data
+      const getPdfValue = (category, field) => parseFloat(pdfFormData.categories[category]?.[field] || 0);
+      const getPdfTotal = (field) => Array.from(totalCategories).reduce((sum, brand) => sum + getPdfValue(brand, field), 0);
+      const getPdfTotalStock = (category) => getPdfValue(category, 'opening') + getPdfValue(category, 'purchase');
+      const getPdfClosingBalance = (category) => getPdfTotalStock(category) - getPdfValue(category, 'sales');
+
       if (statementId) {
-        await loadStatement(statementId);
-        await new Promise(resolve => setTimeout(resolve, 500));
+        // Fetch fresh data explicitly for PDF without relying on React state
+        const response = await api.get(`/liter-statements/${statementId}`);
+        const { statement, items, invoices: fetchedInvoices } = response.data;
+        
+        const monthYear = `${statement.year}-${String(statement.month).padStart(2, '0')}`;
+        
+        const categories = {
+          Brandy: { opening: '', purchase: '', closing: '' },
+          Whisky: { opening: '', purchase: '', closing: '' },
+          Rum: { opening: '', purchase: '', closing: '' },
+          GinVodka: { opening: '', purchase: '', closing: '' },
+          LAB: { opening: '', purchase: '', closing: '' },
+          Wine: { opening: '', purchase: '', closing: '' },
+          Beer: { opening: '', purchase: '', closing: '' }
+        };
+
+        items.forEach(item => {
+          if (categories[item.category]) {
+            categories[item.category] = {
+              opening: item.opening || '',
+              purchase: item.purchase || '',
+              closing: item.closing || ''
+            };
+          }
+        });
+
+        pdfFormData = {
+          range: statement.range || '',
+          shop_name: statement.shop_name || '',
+          month: monthYear,
+          code: statement.code || '',
+          categories
+        };
+        
+        pdfInvoices = fetchedInvoices || [];
       }
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -497,10 +508,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       doc.text('MONTHLY LITER STATEMENT', pageWidth / 2, y, { align: 'center' });
       
       y += 6;
-      let displayMonth = formData.month || '-';
-      if (formData.month) {
+      let displayMonth = pdfFormData.month || '-';
+      if (pdfFormData.month) {
         try {
-          const [year, monthNum] = formData.month.split('-');
+          const [year, monthNum] = pdfFormData.month.split('-');
           const date = new Date(year, parseInt(monthNum) - 1);
           displayMonth = `${date.toLocaleString('default', { month: 'long' })} - ${year}`;
         } catch (e) {
@@ -514,10 +525,10 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       // Shop Details
       y += 10;
       doc.setFontSize(10);
-      doc.text(`Range: ${formData.range || '-'}`, marginX, y);
-      doc.text(`Shop Code: ${formData.code || '-'}`, pageWidth - marginX, y, { align: 'right' });
+      doc.text(`Range: ${pdfFormData.range || '-'}`, marginX, y);
+      doc.text(`Shop Code: ${pdfFormData.code || '-'}`, pageWidth - marginX, y, { align: 'right' });
       y += 6;
-      doc.text(`Shop Name: ${formData.shop_name || '-'}`, marginX, y);
+      doc.text(`Shop Name: ${pdfFormData.shop_name || '-'}`, marginX, y);
       
       y += 8;
 
@@ -526,11 +537,16 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       
       // Table rows
       const tableRows = [
-        ['OPENING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('opening').toFixed(3) : getValue(k, 'opening').toFixed(3))],
-        ['PURCHASE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('purchase').toFixed(3) : getValue(k, 'purchase').toFixed(3))],
-        ['TOTAL STOCK', ...orderedKeysToDisplay.map(k => k === 'Total' ? (getTotal('opening') + getTotal('purchase')).toFixed(3) : getTotalStock(k).toFixed(3))],
-        ['SALES', ...orderedKeysToDisplay.map(k => k === 'Total' ? getTotal('sales').toFixed(3) : getValue(k, 'sales').toFixed(3))],
-        ['CLOSING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? (getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3) : getClosingBalance(k).toFixed(3))]
+        ['OPENING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getPdfTotal('opening').toFixed(3) : getPdfValue(k, 'opening').toFixed(3))],
+        ['PURCHASE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getPdfTotal('purchase').toFixed(3) : getPdfValue(k, 'purchase').toFixed(3))],
+        ['TOTAL STOCK', ...orderedKeysToDisplay.map(k => k === 'Total' ? (getPdfTotal('opening') + getPdfTotal('purchase')).toFixed(3) : getPdfTotalStock(k).toFixed(3))],
+        ['SALES', ...orderedKeysToDisplay.map(k => {
+          if (k === 'Total') {
+            return (getPdfTotal('opening') + getPdfTotal('purchase') - getPdfTotal('closing')).toFixed(3);
+          }
+          return (getPdfTotalStock(k) - getPdfValue(k, 'closing')).toFixed(3);
+        })],
+        ['CLOSING BALANCE', ...orderedKeysToDisplay.map(k => k === 'Total' ? getPdfTotal('closing').toFixed(3) : getPdfValue(k, 'closing').toFixed(3))]
       ];
 
       autoTable(doc, {
@@ -544,13 +560,16 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         margin: { left: marginX, right: marginX },
         theme: 'grid',
         didParseCell: function(data) {
+           const totalColIndex = tableColumns.indexOf('TOTAL');
            // Highlight total column
-           if (data.column.index === tableColumns.length - 1) {
+           if (data.column.index === totalColIndex) {
               data.cell.styles.fontStyle = 'bold';
-              data.cell.styles.textColor = BRAND.primary;
+              if (data.section === 'body') {
+                data.cell.styles.textColor = BRAND.primary;
+              }
            }
            // Highlight Total Stock row
-           if (data.row.index === 2) {
+           if (data.row.index === 2 && data.section === 'body') {
               data.cell.styles.fillColor = [230, 240, 255]; // Light blue
            }
         }
@@ -559,7 +578,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       y = doc.lastAutoTable.finalY + 6;
 
       // Add Permit Invoices if they exist
-      if (hasPermission('liter_statement', 'permit_invoice_details') && invoices && invoices.length > 0) {
+      if (hasPermission('liter_statement', 'permit_invoice_details') && pdfInvoices && pdfInvoices.length > 0) {
         doc.setFontSize(12);
         doc.setFont(undefined, 'bold');
         doc.setTextColor(...BRAND.ink);
@@ -567,7 +586,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         y += 5;
 
         const invoiceColumns = ['S.No', 'Date', 'Invoice No', 'IML', 'BEER', 'Wine', 'LAB', 'Total'];
-        const invoiceRows = invoices.map((inv, idx) => {
+        const invoiceRows = pdfInvoices.map((inv, idx) => {
           let displayDate = inv.date || '-';
           if (inv.date) {
             try {
@@ -590,7 +609,18 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
         });
 
         // Add summary footer for invoices
-        const totals = getInvoiceTotals();
+        const getPdfInvoiceTotals = () => {
+          const totals = { iml: 0, beer: 0, wine: 0, lab: 0, total: 0 };
+          pdfInvoices.forEach(inv => {
+            totals.iml += parseFloat(inv.iml) || 0;
+            totals.beer += parseFloat(inv.beer) || 0;
+            totals.wine += parseFloat(inv.wine) || 0;
+            totals.lab += parseFloat(inv.lab) || 0;
+            totals.total += parseFloat(inv.total) || 0;
+          });
+          return totals;
+        };
+        const totals = getPdfInvoiceTotals();
         invoiceRows.push([
           { content: 'Summary Total:', colSpan: 3, styles: { halign: 'right', fontStyle: 'bold' } },
           totals.iml.toFixed(3),
@@ -632,7 +662,7 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
       }
 
       // Format month for filename
-      const monthInput = formData.month;
+      const monthInput = pdfFormData.month;
       let filename = 'Monthly_Stock_Register';
       if (monthInput) {
         try {
@@ -748,9 +778,11 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
   const applyCalculation = () => {
     const total = calculationRows.reduce((sum, row) => sum + (parseFloat(row.liter) || 0), 0);
     const category = modalData.brand;
-    const field = rowFieldMap[modalData.row] || 'sales';
+    const field = rowFieldMap[modalData.row] || 'closing';
     handleInputChange(category, field, total.toFixed(3));
-    revealInput(modalData.row, category, modalData.target);
+    if (modalData.target) {
+      requestAnimationFrame(() => document.getElementById(modalData.target)?.focus());
+    }
     closeModal();
   };
 
@@ -1182,15 +1214,17 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   </th>
                   {orderedKeysToDisplay.map(key => {
                     if (key === 'Total') {
+                      const salesTotal = getTotal('opening') + getTotal('purchase') - getTotal('closing');
                       return (
                         <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
-                          {getTotal('sales').toFixed(3)}
+                          {salesTotal.toFixed(3)}
                         </td>
                       );
                     }
+                    const sales = getSales(key);
                     return (
-                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
-                        {renderEntryCell('Sales', key)}
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center font-bold text-xs sm:text-sm bg-gray-100 dark:bg-slate-700">
+                        {sales.toFixed(3)}
                       </td>
                     );
                   })}
@@ -1203,17 +1237,15 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   </th>
                   {orderedKeysToDisplay.map(key => {
                     if (key === 'Total') {
-                      const closingTotal = getTotal('opening') + getTotal('purchase') - getTotal('sales');
                       return (
-                        <td key="Total" className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm ${closingTotal < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
-                          {closingTotal.toFixed(3)}
+                        <td key="Total" className="border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center bg-primary/10 font-bold text-primary-dark text-xs sm:text-sm">
+                          {getTotal('closing').toFixed(3)}
                         </td>
                       );
                     }
-                    const closing = getClosingBalance(key);
                     return (
-                      <td key={key} className={`border border-gray-300 dark:border-slate-600 p-2 sm:p-3 text-center font-bold text-xs sm:text-sm ${closing < 0 ? 'bg-red-100 text-red-600 dark:text-red-400' : 'bg-gray-100 dark:bg-slate-700'}`}>
-                        {closing.toFixed(3)}
+                      <td key={key} className="border border-gray-300 dark:border-slate-600 p-1.5 sm:p-2">
+                        {renderEntryCell('Closing', key)}
                       </td>
                     );
                   })}
@@ -1229,7 +1261,6 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
               const isBeerCat = category === 'Beer';
               const isWineCat = category === 'Wine';
               const totalStock = getTotalStock(category);
-              const closing = getClosingBalance(category);
               
               let cardStyle = 'border-slate-200 bg-white dark:bg-slate-800';
               let iconClass = 'fa-wine-bottle text-primary';
@@ -1261,11 +1292,15 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-500 mb-1">Sales</label>
-                    {renderEntryCell('Sales', category, '-mobile')}
+                    <div className="px-3 py-2.5 rounded-lg bg-slate-100">
+                      <span className="font-bold text-sm text-slate-800">{getSales(category).toFixed(3)}</span>
+                    </div>
                   </div>
-                  <div className={`flex items-center justify-between px-3 py-2.5 rounded-lg ${closing < 0 ? 'bg-red-100' : 'bg-slate-100'}`}>
-                    <span className={`text-xs font-semibold ${closing < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-600'}`}>Closing Balance</span>
-                    <span className={`font-bold text-sm ${closing < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-800'}`}>{closing.toFixed(3)}</span>
+                  <div className={`flex items-center justify-between rounded-lg`}>
+                    <div className="w-full">
+                      <label className="block text-xs font-semibold text-slate-500 mb-1">Closing Balance</label>
+                      {renderEntryCell('Closing', category, '-mobile')}
+                    </div>
                   </div>
                 </div>
               );
@@ -1291,12 +1326,12 @@ const LiterStatementPage = ({ navigationParams, onNavigationComplete, onViewChan
                           </div>
                           <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
                             <span className="text-xs font-semibold text-slate-500">Sales</span>
-                            <span className="font-bold text-slate-800 dark:text-slate-200">{getTotal('sales').toFixed(3)}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200">{(getTotal('opening') + getTotal('purchase') - getTotal('closing')).toFixed(3)}</span>
                           </div>
                           <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-slate-800/70 shadow-sm border border-slate-100 dark:border-slate-700">
                             <span className="text-xs font-semibold text-slate-500">Closing</span>
-                            <span className={`font-bold ${(getTotal('opening') + getTotal('purchase') - getTotal('sales')) < 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-800 dark:text-slate-200'}`}>
-                              {(getTotal('opening') + getTotal('purchase') - getTotal('sales')).toFixed(3)}
+                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                              {getTotal('closing').toFixed(3)}
                             </span>
                           </div>
                         </div>

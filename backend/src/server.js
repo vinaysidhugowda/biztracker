@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 
 const { pool } = require('./database/connection');
 const redisClient = require('./database/redis');
+const { migrateDrafts } = require('./database/migrateDrafts');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const rolesRoutes = require('./routes/roles');
@@ -280,6 +281,9 @@ async function startServer() {
       ]);
       
       console.log('✅ Database connection established');
+
+      // Ensure the stock check drafts table/indexes exist (idempotent)
+      await migrateDrafts();
 
       // Ensure the 'import' permission for 'stock_check' module exists in the permissions table
       await pool.query(`

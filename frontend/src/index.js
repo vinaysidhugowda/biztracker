@@ -20,7 +20,11 @@ const shouldEnableServiceWorker =
   (process.env.NODE_ENV === 'production' && process.env.REACT_APP_ENABLE_SERVICE_WORKER !== 'false');
 
 if (shouldEnableServiceWorker) {
-  serviceWorkerRegistration.register();
+  serviceWorkerRegistration.register({
+    onUpdate: (registration) => {
+      window.dispatchEvent(new CustomEvent('sw-update-available', { detail: registration }));
+    }
+  });
 } else {
   serviceWorkerRegistration.unregister();
   console.log('Service Worker is disabled');

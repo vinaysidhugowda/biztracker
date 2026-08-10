@@ -38,7 +38,7 @@ router.post('/login',
 
       // Find user by phone (single query)
       const userResult = await pool.query(
-        'SELECT id, name, phone, shop_name, shop_settings, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',
+        'SELECT id, name, phone, shop_name, shop_code, shop_settings, roles, admin_password_hash, manager_password_hash, staff_password_hash, is_active FROM users WHERE phone = $1',
         [phone]
       );
 
@@ -131,6 +131,7 @@ router.post('/login',
           name: user.name,
           phone: user.phone,
           shop_name: user.shop_name,
+          shop_code: user.shop_code,
           shop_settings: user.shop_settings || null,
           roles: user.roles,
           currentRole: currentRole,
@@ -357,6 +358,7 @@ router.get('/me', authenticate, async (req, res, next) => {
         name: req.user.name,
         phone: req.user.phone,
         shop_name: req.user.shop_name,
+        shop_code: req.user.shop_code,
         shop_settings: shopSettings,
         roles: req.user.roles,
         currentRole: currentRole,

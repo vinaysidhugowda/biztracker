@@ -171,43 +171,7 @@ const BusinessAnalytics = ({ onBack }) => {
             />
           </div>
 
-          {trendChartData.length === 0 ? (
-            <Card className="mb-6">
-              <EmptyState icon="fa-chart-area" title="No records in this range" description="Try selecting a wider date range or add Daily Business entries first." />
-            </Card>
-          ) : (
-            <Card className="mb-6" padding="md">
-              <div ref={trendChartRef} className="bg-white dark:bg-slate-800 p-1">
-              <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">Revenue, Expenses &amp; Profit Trend</h3>
-              <ResponsiveContainer width="100%" height={300}>
-                <AreaChart data={trendChartData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={CHART_COLORS.revenue} stopOpacity={0.28} />
-                      <stop offset="100%" stopColor={CHART_COLORS.revenue} stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="expensesFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={CHART_COLORS.expenses} stopOpacity={0.24} />
-                      <stop offset="100%" stopColor={CHART_COLORS.expenses} stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="profitFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={CHART_COLORS.profit} stopOpacity={0.3} />
-                      <stop offset="100%" stopColor={CHART_COLORS.profit} stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={{ stroke: CHART_COLORS.grid }} />
-                  <YAxis tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={false} tickFormatter={formatCompactNumber} width={44} />
-                  <Tooltip content={<ChartTooltip formatter={formatRupee} />} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke={CHART_COLORS.revenue} fill="url(#revenueFill)" strokeWidth={2} />
-                  <Area type="monotone" dataKey="expenses" name="Expenses" stroke={CHART_COLORS.expenses} fill="url(#expensesFill)" strokeWidth={2} />
-                  <Area type="monotone" dataKey="profit" name="Net Profit" stroke={CHART_COLORS.profit} fill="url(#profitFill)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-              </div>
-            </Card>
-          )}
+
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
             <Card padding="md">

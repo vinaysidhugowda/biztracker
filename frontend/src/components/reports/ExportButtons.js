@@ -1,7 +1,4 @@
 import React, { useState } from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import html2canvas from 'html2canvas';
 import Button from '../common/Button';
 
 const toCSVValue = (value) => {
@@ -25,6 +22,10 @@ const ExportButtons = ({ title, subtitle, columns, rows, filename = 'report', su
   const exportPDF = async () => {
     setExporting(true);
     try {
+      const { jsPDF } = await import('jspdf');
+      const autoTable = (await import('jspdf-autotable')).default;
+      const html2canvas = (await import('html2canvas')).default;
+      
       const doc = new jsPDF({
         orientation: columns.length > 5 ? 'landscape' : 'portrait',
         unit: 'mm',

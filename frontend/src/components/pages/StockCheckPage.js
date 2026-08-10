@@ -12,6 +12,7 @@ import EmptyState from '../common/EmptyState';
 import { LoadingState } from '../common/Spinner';
 import { Table, THead, Th, Tr, Td } from '../common/Table';
 import ImportBrandsModal from '../ImportBrandsModal';
+import DraftBlockerModal from '../modals/DraftBlockerModal';
 
 // Import html2pdf dynamically
 let html2pdf;
@@ -53,9 +54,37 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
   
   // Current stock state: { CATEGORY_NAME: [{ id, name, size, ob, count, invoicePrice, mrpPrice, sellingPrice }] }
   const [currentStockState, setCurrentStockState] = useState({});
+  const [lastSaveTime, setLastSaveTime] = useState(null);
+  const [isDraftSaving, setIsDraftSaving] = useState(false);
+  const [draftStatus, setDraftStatus] = useState('none');
+  const [isTodayLocked, setIsTodayLocked] = useState(false);
+  const [showDraftBlocker, setShowDraftBlocker] = useState(false);
+  const [draftToBlock, setDraftToBlock] = useState(null);
+  const lastSavedStateStrRef = React.useRef(null);
+  const stockStateRef = React.useRef(currentStockState);
+
+  useEffect(() => {
+    stockStateRef.current = currentStockState;
+  }, [currentStockState]);
 
   // Category order for display
   const categoryOrder = ['BRANDY', 'WHISKY', 'RUM', 'GIN', 'VODKA', 'LIQUEUR', 'RTD', 'TEQUILA', 'WINE', 'BEER', 'NON-ALCOHOL'];
+
+  const handleDateChange = (newDate) => {
+    const existingDates = records.map(r => r.check_date.split('T')[0]);
+    existingDates.sort((a, b) => new Date(a) - new Date(b));
+    
+    if (existingDates.length > 0) {
+      const latestDate = existingDates[existingDates.length - 1];
+      const currentRecordDate = currentRecordId ? records.find(r => r.id === currentRecordId)?.check_date?.split('T')[0] : null;
+      
+      if (newDate < latestDate && newDate !== currentRecordDate) {
+        toast.error("You cannot select a date between existing Stock Check entries. Please select a date after the last entry.");
+        return;
+      }
+    }
+    setCheckDate(newDate);
+  };
 
   useEffect(() => {
     fetchCategories();
@@ -108,11 +137,66 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     }
   }, [view, categories]);
 
+  const loadDraftOrTemplate = async (targetDate) => {
+    if (!targetDate) return;
+    
+    // Check Today's Lock first
+    const today = new Date().toISOString().split('T')[0];
+    if (targetDate === today) {
+       try {
+          const checkRes = await api.get('/stock/check-records');
+          const todayFinal = checkRes.data.records.find(r => r.check_date.startsWith(today) && r.status === 'Completed');
+          if (todayFinal) {
+             setIsTodayLocked(true);
+             setDraftStatus('none');
+             toast.info("Today's Stock Check has already been submitted successfully.");
+             viewRecord(todayFinal.id);
+             return;
+          } else {
+             setIsTodayLocked(false);
+          }
+       } catch (e) {
+          console.error(e);
+       }
+    } else {
+       setIsTodayLocked(false);
+    }
+
+    try {
+      const draftRes = await api.get('/stock/drafts', { params: { date: targetDate } });
+      if (draftRes.data.draft) {
+         const draft = draftRes.data.draft;
+         const normalized = normalizeStockData(draft.stock_data);
+         setCurrentStockState(normalized);
+         lastSavedStateStrRef.current = JSON.stringify(draft.stock_data);
+         toast.success('Recovered your previous Draft.');
+         setDraftStatus('saved');
+         setLastSaveTime(new Date(draft.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+         return; 
+      }
+    } catch (error) {
+      console.error('Error fetching draft:', error);
+    }
+
+    loadStockTemplate(targetDate);
+  };
+
   useEffect(() => {
     if (view === 'form' && !isViewMode && !currentRecordId && categories.length > 0) {
-      loadStockTemplate(checkDate);
+      loadDraftOrTemplate(checkDate);
     }
   }, [view, isViewMode, currentRecordId, checkDate, categories]);
+
+  // Auto-Save Draft Feature
+  useEffect(() => {
+    if (view !== 'form' || isViewMode || isDraftSaving || currentRecordId || isTodayLocked) return;
+    
+    const intervalId = setInterval(() => {
+      autoSaveDraft(false);
+    }, 30000); // 30 seconds
+    
+    return () => clearInterval(intervalId);
+  }, [view, isViewMode, isDraftSaving, checkDate, currentRecordId, isTodayLocked]);
 
   // Notify parent when entering/exiting entry mode
   useEffect(() => {
@@ -307,7 +391,24 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     );
   };
 
-  const createNewStockCheck = () => {
+  const createNewStockCheck = async () => {
+    const today = new Date().toISOString().split('T')[0];
+    
+    try {
+      const res = await api.get('/stock/drafts', { params: { date: today } });
+      if (res.data.draft) {
+         setDraftToBlock(res.data.draft);
+         setShowDraftBlocker(true);
+         return;
+      }
+    } catch (e) {
+       console.error(e);
+    }
+
+    proceedCreateNew();
+  };
+
+  const proceedCreateNew = () => {
     const today = new Date().toISOString().split('T')[0];
     setCheckDate(today);
     initializeStockState();
@@ -323,6 +424,26 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         setActiveCategory(firstCategory.id);
       }
     }
+  };
+
+  const deleteBlockedDraft = async () => {
+    if (draftToBlock) {
+      try {
+        await api.delete(`/stock/drafts/${draftToBlock.id}`);
+        setShowDraftBlocker(false);
+        setDraftToBlock(null);
+        toast.success('Draft deleted successfully');
+        proceedCreateNew();
+      } catch (e) {
+        toast.error('Failed to delete draft. You may not have permission.');
+      }
+    }
+  };
+  
+  const continueBlockedDraft = () => {
+     setShowDraftBlocker(false);
+     setDraftToBlock(null);
+     proceedCreateNew(); 
   };
 
   const showRecordsList = () => {
@@ -472,6 +593,82 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
     }
   };
 
+  const autoSaveDraft = async (isManual = false) => {
+    if (!checkDate || currentRecordId) return;
+    
+    if (!navigator.onLine) {
+      setDraftStatus('offline');
+      return;
+    }
+
+    try {
+      const stockData = {};
+      let hasData = false;
+      const stateToSave = stockStateRef.current;
+      
+      Object.keys(stateToSave).forEach(categoryName => {
+        const brands = (stateToSave[categoryName] || []).filter(brand => brand.name && brand.name.trim());
+        if (brands.length > 0) {
+          hasData = true;
+          stockData[categoryName] = brands.map(brand => {
+            const opening = brand.openingBalance === '' || brand.openingBalance == null ? 0 : (typeof brand.openingBalance === 'number' ? brand.openingBalance : parseInt(brand.openingBalance, 10) || 0);
+            const purchase = brand.purchase === '' || brand.purchase == null ? 0 : (typeof brand.purchase === 'number' ? brand.purchase : parseInt(brand.purchase, 10) || 0);
+            const total = opening + purchase;
+            const closingInput = brand.closingBalance === '' || brand.closingBalance == null ? null : (typeof brand.closingBalance === 'number' ? brand.closingBalance : parseInt(brand.closingBalance, 10) || 0);
+            let sales = brand.sales === '' || brand.sales == null ? 0 : (typeof brand.sales === 'number' ? brand.sales : parseInt(brand.sales, 10) || 0);
+            let closing = closingInput;
+            if (closingInput !== null && !Number.isNaN(closingInput)) {
+              closing = Math.max(0, closingInput);
+              sales = Math.max(0, total - closing);
+            } else {
+              sales = Math.max(0, sales);
+              closing = Math.max(0, total - sales);
+            }
+            const invoicePrice = brand.invoicePrice === '' || brand.invoicePrice == null ? 0 : (typeof brand.invoicePrice === 'number' ? brand.invoicePrice : parseFloat(brand.invoicePrice) || 0);
+            const mrpPrice = brand.mrpPrice === '' || brand.mrpPrice == null ? 0 : (typeof brand.mrpPrice === 'number' ? brand.mrpPrice : parseFloat(brand.mrpPrice) || 0);
+            const sellingPrice = brand.sellingPrice === '' || brand.sellingPrice == null ? 0 : (typeof brand.sellingPrice === 'number' ? brand.sellingPrice : parseFloat(brand.sellingPrice) || 0);
+            const salesIncome = parseFloat(((sales || 0) * sellingPrice).toFixed(2));
+            return {
+              ...brand,
+              openingBalance: opening,
+              purchase,
+              total,
+              sales,
+              closingBalance: closing,
+              invoicePrice: parseFloat(invoicePrice.toFixed(2)),
+              mrpPrice: parseFloat(mrpPrice.toFixed(2)),
+              sellingPrice: parseFloat(sellingPrice.toFixed(2)),
+              salesIncome
+            };
+          });
+        }
+      });
+      if (!hasData) return;
+      
+      const payloadStr = JSON.stringify(stockData);
+      if (!isManual && lastSavedStateStrRef.current === payloadStr) return;
+
+      const payload = { check_date: checkDate, stock_data: stockData };
+      setDraftStatus('saving');
+      
+      const res = await api.post('/stock/drafts', payload);
+      
+      lastSavedStateStrRef.current = payloadStr;
+      setLastSaveTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      setDraftStatus('saved');
+      
+      if (isManual) {
+        toast.success('Draft saved successfully');
+      }
+    } catch (error) {
+      console.error('Auto-save draft failed:', error);
+      setDraftStatus('offline');
+      if (isManual) {
+        toast.error('Failed to save draft. Check connection.');
+      }
+    }
+  };
+
   const saveStockCheck = async () => {
     if (!checkDate) {
       toast.error('Please select a stock check date.');
@@ -615,6 +812,8 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
         await api.post(endpoint, payload);
       }
 
+      setDraftStatus('submitted');
+      lastSavedStateStrRef.current = null;
       toast.success(currentRecordId ? 'Stock check updated successfully!' : 'Stock check saved successfully!');
       showRecordsList();
     } catch (error) {
@@ -802,10 +1001,11 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
       
       brand.total = opening + purchase;
 
-      if (field === 'closingBalance' || (closingRaw !== null && !Number.isNaN(closingRaw))) {
+      if (field === 'closingBalance') {
         const closing = Math.max(0, closingRaw ?? 0);
         brand.closingBalance = closing;
         brand.sales = Math.max(0, brand.total - closing);
+        brand.isClosingModified = true;
       } else {
         const sales = Math.max(0, salesRaw);
         brand.sales = sales;
@@ -1335,6 +1535,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
             </>
           )}
         </Card>
+
+        {/* Draft Blocker Modal (List View) */}
+        <DraftBlockerModal
+          isOpen={showDraftBlocker}
+          draftToBlock={draftToBlock}
+          onDelete={deleteBlockedDraft}
+          onContinue={continueBlockedDraft}
+        />
       </div>
     );
   }
@@ -1473,19 +1681,61 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                 id="stock-check-date"
                 type="date"
                 value={checkDate}
-                onChange={(e) => setCheckDate(e.target.value)}
+                onChange={(e) => handleDateChange(e.target.value)}
                 disabled={isViewMode}
                 className="bg-transparent border-none outline-none text-[10px] sm:text-xs font-semibold text-slate-700 dark:text-slate-200 w-[85px] sm:w-[100px] py-0 px-0 focus:ring-0 focus:border-none"
               />
             </div>
 
             <div className="flex gap-1 items-center shrink-0 ml-auto sm:ml-0">
-              {!isViewMode && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+              {!isViewMode && !currentRecordId && !isTodayLocked && (
+                <div className="hidden sm:flex items-center gap-2 mr-2">
+                   {draftStatus === 'saving' && (
+                     <span className="text-[10px] text-blue-500 flex items-center gap-1 font-medium bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                       <i className="fas fa-circle-notch fa-spin"></i> 🔵 Auto Saving...
+                     </span>
+                   )}
+                   {draftStatus === 'saved' && (
+                     <span className="text-[10px] text-amber-600 flex items-center gap-1 font-medium bg-amber-50 px-2 py-0.5 rounded border border-amber-100">
+                       <i className="fas fa-save"></i> 🟡 Draft Saved
+                     </span>
+                   )}
+                   {draftStatus === 'offline' && (
+                     <span className="text-[10px] text-red-500 flex items-center gap-1 font-medium bg-red-50 px-2 py-0.5 rounded border border-red-100">
+                       <i className="fas fa-wifi-slash"></i> 🔴 Offline (Pending)
+                     </span>
+                   )}
+                   {draftStatus === 'submitted' && (
+                     <span className="text-[10px] text-emerald-600 flex items-center gap-1 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
+                       <i className="fas fa-check-double"></i> 🟢 Final Submitted
+                     </span>
+                   )}
+                   {lastSaveTime && draftStatus === 'saved' && (
+                     <span className="text-[10px] text-slate-400 font-medium ml-1">
+                       Last Saved: {lastSaveTime}
+                     </span>
+                   )}
+                </div>
+              )}
+              
+              {!isViewMode && !currentRecordId && !isTodayLocked && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
+                <button 
+                  onClick={() => autoSaveDraft(true)}
+                  disabled={draftStatus === 'saving'}
+                  className="flex items-center justify-center gap-0.5 sm:gap-1 px-2 py-1 sm:px-3 sm:py-1.5 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 border border-amber-300 dark:border-amber-800 rounded-lg text-[10px] sm:text-xs font-bold hover:bg-amber-200 hover:shadow-lg transition-all duration-150 shrink-0 disabled:opacity-50"
+                  title="Manually save your draft"
+                >
+                  <i className="fas fa-save text-[9px] sm:text-xs"></i> Save Draft
+                </button>
+              )}
+              
+              {!isViewMode && !isTodayLocked && (currentRecordId ? hasPermission('stock_check', 'edit') : hasPermission('stock_check', 'create')) && (
                 <button 
                   onClick={saveStockCheck}
-                  className="flex items-center justify-center gap-0.5 sm:gap-1 px-2 py-1 sm:px-3 sm:py-1.5 bg-gradient-to-r from-primary to-primary-dark text-white rounded-lg text-[10px] sm:text-xs font-semibold hover:shadow-lg hover:shadow-primary/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 shrink-0"
+                  className="flex items-center justify-center gap-0.5 sm:gap-1 px-2 py-1 sm:px-3 sm:py-1.5 bg-gradient-to-r from-emerald-600 to-emerald-700 text-white rounded-lg text-[10px] sm:text-xs font-bold hover:shadow-lg hover:shadow-emerald-500/25 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 shrink-0"
+                  title="Permanently save and submit"
                 >
-                  <i className="fas fa-save text-[9px] sm:text-xs"></i> Save Check
+                  <i className="fas fa-check text-[9px] sm:text-xs"></i> Final Save
                 </button>
               )}
               <button 
@@ -1507,7 +1757,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
               <button
                 key={category.id}
                 onClick={() => setActiveCategory(category.id)}
-                className={`whitespace-nowrap px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg font-bold text-[10px] sm:text-xs border transition-all duration-200 shrink-0 flex items-center gap-1 sm:gap-1.5 ${
+                className={`whitespace-nowrap px-2 py-1 sm:px-3 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-lg font-bold text-[10px] sm:text-xs border transition-all duration-200 shrink-0 flex items-center gap-1 sm:gap-1.5 ${
                   isActive
                     ? 'bg-gradient-to-r from-primary to-primary-dark text-white shadow-md shadow-primary/20 border-transparent hover:shadow-lg'
                     : 'bg-white dark:bg-slate-800/80 text-slate-600 border-slate-200/60 hover:bg-white hover:text-slate-900 hover:border-slate-300 hover:shadow-sm'
@@ -1860,7 +2110,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0"
-                            className="w-24 text-right excel-input text-gray-900 dark:text-slate-100 border-2 border-indigo-200 bg-indigo-50/20 dark:bg-indigo-500/10 focus:bg-white rounded-lg py-2 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300"
+                            className={`w-24 text-right excel-input text-gray-900 dark:text-slate-100 border-2 rounded-lg py-2 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300 ${brand.isClosingModified ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20 focus:bg-white' : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20 focus:bg-white'}`}
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onKeyDown={(e) => handleInputKeyDown(e, activeCategoryName, actualIdx, 'closingBalance', 'sellingPrice')}
@@ -2082,7 +2332,7 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
                               }
                             }}
                             placeholder="0"
-                            className="w-full text-right excel-input text-gray-900 dark:text-slate-100 border-2 border-indigo-200 bg-indigo-50/20 dark:bg-indigo-500/10 focus:bg-white rounded-lg py-2.5 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300 min-h-[40px]"
+                            className={`w-full text-right excel-input text-gray-900 dark:text-slate-100 border-2 rounded-lg py-2.5 px-3 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all text-sm font-bold font-mono shadow-sm hover:border-indigo-300 min-h-[40px] ${brand.isClosingModified ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20 focus:bg-white' : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20 focus:bg-white'}`}
                             onFocus={handleInputFocus}
                             onBlur={handleInputBlur}
                             onWheel={(e) => e.preventDefault()}
@@ -2182,6 +2432,14 @@ const StockCheckPage = ({ navigationParams, onNavigationComplete, onViewChange }
           onSuccess={handleBrandsImported}
         />
       )}
+
+      {/* Draft Blocker Modal */}
+      <DraftBlockerModal
+        isOpen={showDraftBlocker}
+        draftToBlock={draftToBlock}
+        onDelete={deleteBlockedDraft}
+        onContinue={continueBlockedDraft}
+      />
     </div>
   );
 };

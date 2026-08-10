@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import PageHeader from '../common/PageHeader';
 import Card from '../common/Card';
-import BusinessAnalytics from '../reports/BusinessAnalytics';
-import FinancialReports from '../reports/FinancialReports';
-import StockReports from '../reports/StockReports';
-import MonthlyReports from '../reports/MonthlyReports';
+import { LoadingState } from '../common/Spinner';
+
+const BusinessAnalytics = lazy(() => import('../reports/BusinessAnalytics'));
+const StockReports = lazy(() => import('../reports/StockReports'));
+const LiterStatementReports = lazy(() => import('../reports/LiterStatementReports'));
+const MonthlyReports = lazy(() => import('../reports/MonthlyReports'));
 
 const REPORT_TYPES = [
   {
@@ -15,18 +17,18 @@ const REPORT_TYPES = [
     color: 'from-blue-500 to-cyan-500'
   },
   {
-    id: 'financial',
-    icon: 'fas fa-file-invoice-dollar',
-    title: 'Financial Reports',
-    description: 'Income, expenses, and profit analysis',
-    color: 'from-green-500 to-emerald-500'
-  },
-  {
     id: 'stock',
     icon: 'fas fa-boxes',
     title: 'Stock Reports',
     description: 'Inventory and stock analysis',
     color: 'from-purple-500 to-pink-500'
+  },
+  {
+    id: 'liter',
+    icon: 'fas fa-wine-bottle',
+    title: 'Liter Statement Reports',
+    description: 'Liter sales, purchases, and category trends',
+    color: 'from-green-500 to-emerald-500'
   },
   {
     id: 'monthly',
@@ -46,10 +48,21 @@ const ReportsPage = () => {
 
   const handleBack = () => setActiveReport(null);
 
-  if (activeReport === 'business-analytics') return <BusinessAnalytics onBack={handleBack} />;
-  if (activeReport === 'financial') return <FinancialReports onBack={handleBack} />;
-  if (activeReport === 'stock') return <StockReports onBack={handleBack} />;
-  if (activeReport === 'monthly') return <MonthlyReports onBack={handleBack} />;
+  const renderReport = () => {
+    if (activeReport === 'business-analytics') return <BusinessAnalytics onBack={handleBack} />;
+    if (activeReport === 'stock') return <StockReports onBack={handleBack} />;
+    if (activeReport === 'liter') return <LiterStatementReports onBack={handleBack} />;
+    if (activeReport === 'monthly') return <MonthlyReports onBack={handleBack} />;
+    return null;
+  };
+
+  if (activeReport) {
+    return (
+      <Suspense fallback={<LoadingState label="Loading report module..." />}>
+        {renderReport()}
+      </Suspense>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-3">

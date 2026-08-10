@@ -8,6 +8,8 @@ import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 import PrivateRoute from './components/PrivateRoute';
 import InstallPrompt from './components/InstallPrompt';
+import OfflineBanner from './components/common/OfflineBanner';
+import UpdateBanner from './components/common/UpdateBanner';
 
 // Loading component
 const LoadingScreen = () => (
@@ -54,6 +56,8 @@ function App() {
       <ToastProvider>
         <ConfirmProvider>
           <AuthProvider>
+            <OfflineBanner />
+            <UpdateBanner />
             <Router
               future={{
                 v7_startTransition: true,

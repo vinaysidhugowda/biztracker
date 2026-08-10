@@ -87,6 +87,19 @@ const StockReports = ({ onBack }) => {
 
   const totalUnits = stock.reduce((sum, row) => sum + row.currentCount, 0);
   const lowStockCount = stock.filter((row) => row.isLowStock).length;
+  
+  const totalUnitsSold = stock.reduce((sum, row) => sum + row.totalOut, 0);
+  const totalUnitsRestocked = stock.reduce((sum, row) => sum + row.totalIn, 0);
+
+  const topMovingBrands = [...stock].sort((a, b) => b.totalOut - a.totalOut).filter(row => row.totalOut > 0).slice(0, 5).map(row => ({
+    name: row.brandName,
+    units: row.totalOut
+  }));
+
+  const topRestockedBrands = [...stock].sort((a, b) => b.totalIn - a.totalIn).filter(row => row.totalIn > 0).slice(0, 5).map(row => ({
+    name: row.brandName,
+    units: row.totalIn
+  }));
 
   const categoryChartData = data?.categories || [];
 
@@ -155,9 +168,10 @@ const StockReports = ({ onBack }) => {
 
       {!error && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             <KpiCard icon="fa-cubes" label="Total Units in Stock" value={totalUnits.toLocaleString('en-IN')} color="from-blue-500 to-cyan-500" />
-            <KpiCard icon="fa-layer-group" label="Categories" value={categoryChartData.length} color="from-purple-500 to-indigo-500" />
+            <KpiCard icon="fa-arrow-right-from-bracket" label="Units Sold (Out)" value={totalUnitsSold.toLocaleString('en-IN')} color="from-emerald-500 to-green-500" />
+            <KpiCard icon="fa-arrow-right-to-bracket" label="Units Restocked (In)" value={totalUnitsRestocked.toLocaleString('en-IN')} color="from-purple-500 to-indigo-500" />
             <KpiCard
               icon="fa-triangle-exclamation"
               label="Low Stock Items"
@@ -165,6 +179,48 @@ const StockReports = ({ onBack }) => {
               subtext={lowStockCount > 0 ? 'Needs restocking' : 'All good'}
               color={lowStockCount > 0 ? 'from-red-500 to-rose-500' : 'from-emerald-500 to-green-500'}
             />
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            {topMovingBrands.length > 0 ? (
+              <Card padding="md">
+                <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">Top 5 Fast-Moving Brands</h3>
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={topMovingBrands} layout="vertical" margin={{ top: 0, right: 20, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} horizontal={false} />
+                    <XAxis type="number" tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={{ stroke: CHART_COLORS.grid }} />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={false} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(148,163,184,0.08)' }} />
+                    <Bar dataKey="units" name="Units Sold" fill={CHART_COLORS.profit} radius={[0, 4, 4, 0]} barSize={24} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Card>
+            ) : (
+              <Card padding="md">
+                <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">Top 5 Fast-Moving Brands</h3>
+                <EmptyState icon="fa-chart-bar" title="No sales data" description="Start entering daily stock check data." />
+              </Card>
+            )}
+
+            {topRestockedBrands.length > 0 ? (
+              <Card padding="md">
+                <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">Most Restocked Brands</h3>
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={topRestockedBrands} layout="vertical" margin={{ top: 0, right: 20, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_COLORS.grid} horizontal={false} />
+                    <XAxis type="number" tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={{ stroke: CHART_COLORS.grid }} />
+                    <YAxis dataKey="name" type="category" width={120} tick={{ fontSize: 11, fill: CHART_COLORS.axis }} tickLine={false} axisLine={false} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(148,163,184,0.08)' }} />
+                    <Bar dataKey="units" name="Units Restocked" fill={CHART_COLORS.revenue} radius={[0, 4, 4, 0]} barSize={24} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Card>
+            ) : (
+              <Card padding="md">
+                <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">Most Restocked Brands</h3>
+                <EmptyState icon="fa-boxes-packing" title="No restock data" description="Start entering daily stock check data." />
+              </Card>
+            )}
           </div>
 
           {categoryChartData.length > 0 && (

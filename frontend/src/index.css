@@ -189,6 +189,13 @@ button, a, input, select, textarea {
     min-height: 44px;
     min-width: 44px;
   }
+
+  /* Stock Check's Excel-style entry grid (.excel-input on every cell input)
+     is tuned for dense keyboard entry and stays that way on desktop; on
+     phones raise every cell to a comfortable tap height. */
+  .excel-input {
+    min-height: 40px;
+  }
 }
 
 /* Prevent text size adjustment on iOS */
@@ -377,11 +384,9 @@ input[type="number"] {
   background-clip: text;
 }
 
-/* Modern input focus ring */
-input:focus, textarea:focus, select:focus {
-  outline: 2px solid rgba(67, 97, 238, 0.15);
-  outline-offset: 1px;
-}
+/* Form fields rely on the shared *:focus-visible rule above for a
+   high-contrast keyboard-focus ring; .data-input/.header-input additionally
+   layer their own border+box-shadow treatment on :focus. */
 
 @media print {
   body { background: white; }
@@ -511,3 +516,39 @@ table:not(.calc-modal-table):not(.statement-table) tbody tr:nth-child(even) {
   background-color: rgba(51, 65, 85, 0.6);
 }
 
+/* Responsive Landscape UI & Vertical Space Optimization.
+   Note: navigation is intentionally kept visible here (an earlier version
+   force-hid `nav`/`header`, which hid the real sidebar `<nav>` in
+   Sidebar.js with no way back except rotating the device again). */
+@media screen and (orientation: landscape) and (max-height: 600px) {
+  main, .p-4, .p-6, .container {
+    padding: 0.25rem !important;
+  }
+  h1, h2, h3, .page-title {
+    font-size: 1.1rem !important;
+    margin-bottom: 0.5rem !important;
+  }
+  /* Maximize visible area for tables */
+  .overflow-x-auto {
+    max-height: calc(100vh - 40px) !important;
+  }
+  th, td {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Respect the OS-level "reduce motion" preference: kill decorative
+   animations/transitions instead of forcing them on motion-sensitive users. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

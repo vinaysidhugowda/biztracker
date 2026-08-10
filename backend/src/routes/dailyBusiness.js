@@ -129,7 +129,7 @@ router.get('/',
   ],
   async (req, res, next) => {
     try {
-      const { startDate, endDate, userId } = req.query;
+      const { startDate, endDate, userId, limit } = req.query;
       let query = 'SELECT * FROM daily_business WHERE 1=1';
       const params = [];
       let paramCount = 1;
@@ -163,7 +163,8 @@ router.get('/',
         params.push(endDate);
       }
 
-      query += ' ORDER BY business_date DESC, created_at DESC LIMIT 2000';
+      const queryLimit = limit ? Math.min(parseInt(limit) || 2000, 2000) : 2000;
+      query += ` ORDER BY business_date DESC, created_at DESC LIMIT ${queryLimit}`;
 
       const result = await pool.query(query, params);
       res.json({ records: result.rows });

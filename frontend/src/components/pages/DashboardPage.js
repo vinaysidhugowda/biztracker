@@ -6,14 +6,25 @@ import { Skeleton } from '../common/Skeleton';
 
 const DashboardPage = ({ onNavigate }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [activities, setActivities] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState({
+    latestDailyBusiness: null,
+    latestStockCheck: null,
+    latestLiterStatement: null,
+    todayIncome: 0,
+    todayExpenses: 0,
+    lowStockCount: 0
+  });
+  const [loadingSummary, setLoadingSummary] = useState(false);
   const [dateEntries, setDateEntries] = useState({}); // { 'YYYY-MM-DD': { dailyBusiness: [], stockCheck: [], literStatement: [] } }
   const [selectedDate, setSelectedDate] = useState(null);
   const [showDateModal, setShowDateModal] = useState(false);
   const [loadingEntries, setLoadingEntries] = useState(false);
 
   useEffect(() => {
-    fetchActivities();
+    fetchDashboardSummary();
+  }, []);
+
+  useEffect(() => {
     fetchMonthEntries();
   }, [currentDate]);
 
@@ -46,7 +57,7 @@ const DashboardPage = ({ onNavigate }) => {
       // Fetch all entries in parallel with error handling
       const [dailyBusinessResponse, stockCheckResponse, literStatementResponse] = await Promise.allSettled([
         api.get('/daily-business', { params: { startDate, endDate } }),
-        api.get('/stock/check-records'),
+        api.get('/stock/check-records', { params: { startDate, endDate } }),
         api.get('/liter-statements', { params: { month, year } })
       ]);
 
@@ -136,57 +147,46 @@ const DashboardPage = ({ onNavigate }) => {
     }
   };
 
-  const fetchActivities = async () => {
+  const fetchDashboardSummary = async () => {
     try {
+      setLoadingSummary(true);
       if (!localStorage.getItem('token')) return;
 
-      // Fetch recent entries from all three modules
-      const [dailyBusinessRes, stockCheckRes, literStatementRes] = await Promise.all([
-        api.get('/daily-business').catch(() => ({ data: { records: [] } })),
-        api.get('/stock/check-records').catch(() => ({ data: { records: [] } })),
-        api.get('/liter-statements').catch(() => ({ data: { statements: [] } }))
+      const date = new Date();
+      const today = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+      const [dbRes, scRes, lsRes, reportRes, stockRes] = await Promise.all([
+        api.get('/daily-business', { params: { limit: 1 } }).catch(() => ({ data: { records: [] } })),
+        api.get('/stock/check-records', { params: { limit: 1 } }).catch(() => ({ data: { records: [] } })),
+        api.get('/liter-statements', { params: { limit: 1 } }).catch(() => ({ data: { statements: [] } })),
+        api.get('/reports/summary', { params: { startDate: today, endDate: today } }).catch(() => ({ data: null })),
+        api.get('/reports/stock').catch(() => ({ data: { stock: [] } }))
       ]);
 
-      const allActivities = [];
+      let todayIncome = 0;
+      let todayExpenses = 0;
+      if (reportRes.data && reportRes.data.kpis) {
+        todayIncome = reportRes.data.kpis.totalRevenue || 0;
+        todayExpenses = reportRes.data.kpis.totalExpenses || 0;
+      }
 
-      // Add Daily Business entries
-      (dailyBusinessRes.data?.records || []).slice(0, 5).forEach(record => {
-        allActivities.push({
-          id: `db-${record.id}`,
-          type: 'daily_business',
-          title: 'Daily Business Entry',
-          date: record.business_date,
-          record: record
-        });
+      let lowStockCount = 0;
+      if (stockRes.data && stockRes.data.stock) {
+        lowStockCount = stockRes.data.stock.filter(item => item.isLowStock).length;
+      }
+
+      setDashboardSummary({
+        latestDailyBusiness: (dbRes.data?.records || [])[0] || null,
+        latestStockCheck: (scRes.data?.records || [])[0] || null,
+        latestLiterStatement: (lsRes.data?.statements || [])[0] || null,
+        todayIncome,
+        todayExpenses,
+        lowStockCount
       });
-
-      // Add Stock Check records
-      (stockCheckRes.data?.records || []).slice(0, 5).forEach(record => {
-        allActivities.push({
-          id: `sc-${record.id}`,
-          type: 'stock_check',
-          title: 'Stock Check Entry',
-          date: record.check_date,
-          record: record
-        });
-      });
-
-      // Add Liter Statement entries
-      (literStatementRes.data?.statements || []).slice(0, 5).forEach(statement => {
-        allActivities.push({
-          id: `ls-${statement.id}`,
-          type: 'liter_statement',
-          title: `Liter Statement - ${statement.month}/${statement.year}`,
-          date: `${statement.year}-${String(statement.month).padStart(2, '0')}-01`,
-          record: statement
-        });
-      });
-
-      // Sort by date (most recent first) and take top 10
-      allActivities.sort((a, b) => new Date(b.date) - new Date(a.date));
-      setActivities(allActivities.slice(0, 10));
     } catch (error) {
-      console.error('Error fetching activities:', error);
+      console.error('Error fetching dashboard summary:', error);
+    } finally {
+      setLoadingSummary(false);
     }
   };
 
@@ -350,11 +350,9 @@ const DashboardPage = ({ onNavigate }) => {
   return (
     <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 px-2 sm:px-3">
       {/* Welcome Header */}
-      <div className="bg-gradient-to-r from-primary via-primary-dark to-indigo-600 rounded-2xl sm:rounded-3xl p-6 sm:p-8 md:p-10 landscape-compact text-white shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -mr-32 -mt-32"></div>
+      <div className="bg-gradient-to-r from-primary to-primary-dark rounded-xl p-4 sm:p-5 text-white shadow relative overflow-hidden">
         <div className="relative z-10">
-          <h1 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-bold mb-2 sm:mb-3">Welcome to Dashboard</h1>
-          <p className="text-sm sm:text-base md:text-lg text-white/90">Track your business activities and insights</p>
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold">Welcome to Dashboard</h1>
         </div>
       </div>
 
@@ -509,68 +507,99 @@ const DashboardPage = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* Recent Activities */}
-      <Card>
-        <div className="flex items-center justify-between mb-4 sm:mb-6">
-          <h3 className="text-xl sm:text-2xl font-bold gradient-text flex items-center gap-2 sm:gap-3">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-primary/20 to-accent/20 rounded-xl flex items-center justify-center">
-              <i className="fas fa-history text-primary text-sm sm:text-base" aria-hidden="true"></i>
-            </div>
-            Recent Activities
-          </h3>
+      {/* Dashboard Summary */}
+      {loadingSummary ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mt-6">
+          <Skeleton className="h-48 rounded-2xl" />
+          <Skeleton className="h-48 rounded-2xl" />
+          <Skeleton className="h-48 rounded-2xl" />
         </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 mt-6">
+          {/* Today's Income & Expenses */}
+          <Card className="flex flex-col">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <i className="fas fa-wallet text-lg"></i>
+              </div>
+              <h3 className="text-lg font-bold">Today's Daily Business</h3>
+            </div>
+            <div className="flex-1 grid grid-cols-2 gap-4">
+              <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-3 border border-slate-100 dark:border-slate-700">
+                <div className="text-xs text-slate-500 mb-1">Income</div>
+                <div className="font-bold text-green-600">₹{(dashboardSummary.todayIncome || 0).toLocaleString()}</div>
+              </div>
+              <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-3 border border-slate-100 dark:border-slate-700">
+                <div className="text-xs text-slate-500 mb-1">Expenses</div>
+                <div className="font-bold text-red-600">₹{(dashboardSummary.todayExpenses || 0).toLocaleString()}</div>
+              </div>
+            </div>
+            {dashboardSummary.latestDailyBusiness && (
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700">
+                <div className="text-xs text-slate-500">Latest Entry</div>
+                <div className="text-sm font-semibold">{new Date(dashboardSummary.latestDailyBusiness.business_date).toLocaleDateString()}</div>
+              </div>
+            )}
+          </Card>
 
-        <div 
-          className={`space-y-3 ${activities.length > 5 ? 'max-h-96 overflow-y-auto pr-2 custom-scrollbar' : ''}`}
-        >
-          {activities.length > 0 ? (
-            activities.map((activity, index) => (
-              <div
-                key={activity.id || index}
-                className="flex justify-between items-center p-5 bg-gradient-to-r from-slate-50 to-white dark:from-slate-800 dark:to-slate-800/60 rounded-2xl hover:from-primary/5 hover:to-accent/5 transition-all duration-300 border border-slate-200 dark:border-slate-700 hover:border-primary/30 card-hover group"
-              >
-                <div className="flex items-center gap-4">
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center shadow-lg ${
-                    activity.type === 'daily_business' ? 'bg-gradient-to-br from-primary to-primary-dark' :
-                    activity.type === 'stock_check' ? 'bg-gradient-to-br from-green-500 to-emerald-600' :
-                    activity.type === 'liter_statement' ? 'bg-gradient-to-br from-yellow-500 to-orange-500' :
-                    'bg-gradient-to-br from-gray-400 to-gray-500'
-                  }`}>
-                    <i className={`fas ${
-                      activity.type === 'daily_business' ? 'fa-clipboard-check' :
-                      activity.type === 'stock_check' ? 'fa-boxes' :
-                      activity.type === 'liter_statement' ? 'fa-file-alt' :
-                      'fa-circle'
-                    } text-white text-lg`}></i>
-                  </div>
+          {/* Stock Info */}
+          <Card className="flex flex-col">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400 flex items-center justify-center">
+                <i className="fas fa-boxes text-lg"></i>
+              </div>
+              <h3 className="text-lg font-bold">Stock Status</h3>
+            </div>
+            <div className="flex-1 flex flex-col justify-center">
+              <div className={`p-4 rounded-xl border ${dashboardSummary.lowStockCount > 0 ? 'bg-red-50 border-red-100 dark:bg-red-900/20 dark:border-red-800' : 'bg-green-50 border-green-100 dark:bg-green-900/20 dark:border-green-800'}`}>
+                <div className="flex items-center gap-3">
+                  <i className={`fas ${dashboardSummary.lowStockCount > 0 ? 'fa-exclamation-triangle text-red-500' : 'fa-check-circle text-green-500'} text-2xl`}></i>
                   <div>
-                    <div className="font-bold text-lg text-slate-800 dark:text-slate-100 group-hover:text-primary dark:group-hover:text-accent transition-colors">{activity.title}</div>
-                    <div className="text-sm text-slate-600 dark:text-slate-400 flex items-center gap-2 mt-1">
-                      <i className="fas fa-tag text-xs"></i>
-                      {activity.type === 'daily_business' ? 'Daily Business' :
-                       activity.type === 'stock_check' ? 'Stock Check' :
-                       activity.type === 'liter_statement' ? 'Liter Statement' :
-                       activity.type}
+                    <div className={`font-bold ${dashboardSummary.lowStockCount > 0 ? 'text-red-700 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+                      {dashboardSummary.lowStockCount > 0 ? `${dashboardSummary.lowStockCount} Low Stock Alerts` : 'Stock Levels Good'}
                     </div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-sm font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-2">
-                    <i className="fas fa-clock text-xs"></i>
-                    {new Date(activity.date).toLocaleDateString()}
+                    <div className="text-xs opacity-80 mt-0.5">Across all brands</div>
                   </div>
                 </div>
               </div>
-            ))
-          ) : (
-            <EmptyState
-              icon="fa-inbox"
-              title="No recent activities"
-              description="Your activities will appear here"
-            />
-          )}
+            </div>
+            {dashboardSummary.latestStockCheck && (
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700">
+                <div className="text-xs text-slate-500">Latest Stock Check</div>
+                <div className="text-sm font-semibold">{new Date(dashboardSummary.latestStockCheck.check_date).toLocaleDateString()}</div>
+              </div>
+            )}
+          </Card>
+
+          {/* Liter Statement */}
+          <Card className="flex flex-col">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-yellow-100 dark:bg-yellow-900/40 text-yellow-600 dark:text-yellow-400 flex items-center justify-center">
+                <i className="fas fa-file-alt text-lg"></i>
+              </div>
+              <h3 className="text-lg font-bold">Liter Statement</h3>
+            </div>
+            <div className="flex-1 flex flex-col justify-center">
+              {dashboardSummary.latestLiterStatement ? (
+                <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 border border-slate-100 dark:border-slate-700">
+                  <div className="text-xs text-slate-500 mb-1">Latest Submission</div>
+                  <div className="font-bold text-lg mb-1">
+                    {dashboardSummary.latestLiterStatement.month}/{dashboardSummary.latestLiterStatement.year}
+                  </div>
+                  <div className="text-sm text-slate-600 dark:text-slate-400">
+                    <i className="fas fa-clock mr-1.5"></i>
+                    {new Date(dashboardSummary.latestLiterStatement.created_at || new Date()).toLocaleDateString()}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center text-slate-500 py-4">
+                  No liter statements found
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
-      </Card>
+      )}
     </div>
   );
 };
