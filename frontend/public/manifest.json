@@ -20,7 +20,7 @@
   "id": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "natural",
   "theme_color": "#4361ee",
   "background_color": "#ffffff",
   "categories": ["business", "productivity"],

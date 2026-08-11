@@ -12,7 +12,7 @@
 //
 // Bump CACHE_VERSION on any change to this file's caching behavior so old
 // caches are cleaned up on activate.
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const SHELL_CACHE = `biztracker-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `biztracker-static-${CACHE_VERSION}`;
 const CURRENT_CACHES = [SHELL_CACHE, STATIC_CACHE];
